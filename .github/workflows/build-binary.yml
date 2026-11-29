@@ -30,8 +30,12 @@ jobs:
           #   executable: install-release-windows.exe
           #   pkg_deps: ""
           #   build_args: "--windows-disable-console --assume-yes-for-downloads"
-          - os: macos-latest
-            executable: install-release-darwin
+          - os: macos-latest # Apple Silicon (M-series)
+            executable: install-release-darwin-aarch64
+            pkg_deps: patchelf libmagic
+            build_args: "--onefile-tempdir-spec=/tmp/nuitka-extract/install-release"
+          - os: macos-15-intel # Intel
+            executable: install-release-darwin-x86_64
             pkg_deps: patchelf libmagic
             build_args: "--onefile-tempdir-spec=/tmp/nuitka-extract/install-release"
     runs-on: ${{ matrix.os }}
@@ -63,7 +67,7 @@ jobs:
         run: task build:cli FILENAME=${{ matrix.executable }} ARGS="${{ matrix.build_args }}"
 
       - name: Patch executable for macos
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
         run: |
           xattr -d com.apple.quarantine ./dist/${{ matrix.executable }} || echo "Failed to remove quarantine"
 

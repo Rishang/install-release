@@ -114,13 +114,14 @@ ir get docker@mcr.microsoft.com/azure-cli -n az
 
 #### Option 1: Standalone binary (recommended)
 
-One-line install (Linux x86_64/aarch64, macOS) — detects your platform, installs `ir` into `~/bin` and prints the PATH setup for your shell:
+One-line install (Linux x86_64/aarch64, macOS Apple Silicon/Intel) — detects your platform, installs `ir` into `~/bin` and prints the PATH setup for your shell:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Rishang/install-release/main/install.sh | bash
 ```
 
 Or do it manually: download the latest binary for your platform from [GitHub Releases](https://github.com/Rishang/install-release/releases) — no Python required.
+Assets are named `install-release-<os>-<arch>`: `linux-x86_64`, `linux-aarch64`, `darwin-aarch64` (Apple Silicon) and `darwin-x86_64` (Intel).
 
 Requires [libmagic](https://github.com/ahupp/python-magic#installation) as a runtime dependency.
 
