@@ -239,15 +239,24 @@ def upgrade(
                 docker_opts=docker_opts,
             )
 
+    def batch_needs_sudo(batch: dict[str, PendingUpgrade]) -> bool:
+        """deb/rpm need root; AppImages install into the user's home."""
+        return any(
+            u.is_package and state[f"{u.url}#{tool}"].package_type != "AppImage"
+            for tool, u in batch.items()
+        )
+
     # Phase 2: binaries first, then packages (each with its own prompt)
     if upgrades:
         confirm_and_install(
             upgrades,
             "packages" if packages_only else "binaries",
-            needs_sudo=packages_only or any(u.is_package for u in upgrades.values()),
+            needs_sudo=batch_needs_sudo(upgrades),
         )
     if pkg_upgrades:
-        confirm_and_install(pkg_upgrades, "packages", needs_sudo=True)
+        confirm_and_install(
+            pkg_upgrades, "packages", needs_sudo=batch_needs_sudo(pkg_upgrades)
+        )
 
 
 def show_state():

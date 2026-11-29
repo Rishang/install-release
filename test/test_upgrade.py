@@ -45,12 +45,13 @@ def test_me_upgrade_keeps_running_binary_name(monkeypatch):
         assert ran == [expected]
 
 
-def _stub_bin_and_pkg_upgrades(monkeypatch) -> tuple[list, list]:
+def _stub_bin_and_pkg_upgrades(monkeypatch, pkg_type: str = "deb") -> tuple[list, list]:
     """One outdated binary and one outdated package; returns (installs, sudo calls)."""
 
     def state_entry(is_pkg: bool) -> SimpleNamespace:
         return SimpleNamespace(
             is_package=is_pkg,
+            package_type=pkg_type if is_pkg else "binary",
             hold_update=False,
             tag_name="v1",
             docker_opts=None,
@@ -130,3 +131,13 @@ def test_upgrade_pkg_flag_prompts_once_for_packages_only(monkeypatch):
     assert installs == [("pkg", True)]
     assert len(sudo_calls) == 1
     assert result.output.count("(Y/n)") == 1
+
+
+def test_upgrade_appimage_only_skips_sudo(monkeypatch):
+    installs, sudo_calls = _stub_bin_and_pkg_upgrades(monkeypatch, "AppImage")
+
+    result = CliRunner().invoke(cli.app, ["upgrade", "--yes"])
+
+    assert result.exit_code == 0
+    assert installs == [("bin", False), ("pkg", True)]
+    assert sudo_calls == []
