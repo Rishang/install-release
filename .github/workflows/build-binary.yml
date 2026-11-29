@@ -16,6 +16,8 @@ permissions:
 jobs:
   build:
     strategy:
+      # Keep building other platforms if one job fails (e.g. the Intel macOS runner)
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -30,8 +32,17 @@ jobs:
           #   executable: install-release-windows.exe
           #   pkg_deps: ""
           #   build_args: "--windows-disable-console --assume-yes-for-downloads"
-          - os: macos-latest
-            executable: install-release-darwin
+          - os: macos-latest # Apple Silicon (M-series)
+            executable: install-release-darwin-aarch64
+            # Pre-rename asset name, still uploaded so hard-coded
+            # .../latest/download/install-release-darwin links keep working
+            legacy_name: install-release-darwin
+            pkg_deps: patchelf libmagic
+            build_args: "--onefile-tempdir-spec=/tmp/nuitka-extract/install-release"
+          # Intel. macos-15-intel is GitHub's last x86_64 macOS image (supported
+          # until ~Aug 2027); drop this entry once it is retired.
+          - os: macos-15-intel
+            executable: install-release-darwin-x86_64
             pkg_deps: patchelf libmagic
             build_args: "--onefile-tempdir-spec=/tmp/nuitka-extract/install-release"
     runs-on: ${{ matrix.os }}
@@ -63,7 +74,7 @@ jobs:
         run: task build:cli FILENAME=${{ matrix.executable }} ARGS="${{ matrix.build_args }}"
 
       - name: Patch executable for macos
-        if: matrix.os == 'macos-latest'
+        if: startsWith(matrix.os, 'macos')
         run: |
           xattr -d com.apple.quarantine ./dist/${{ matrix.executable }} || echo "Failed to remove quarantine"
 
@@ -71,6 +82,10 @@ jobs:
         run: |
           chmod +x ./dist/${{ matrix.executable }}
           ./dist/${{ matrix.executable }} --help
+
+      - name: Add copy under legacy asset name
+        if: matrix.legacy_name != ''
+        run: cp ./dist/${{ matrix.executable }} ./dist/${{ matrix.legacy_name }}
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -94,5 +109,6 @@ jobs:
           tag_name: ${{ inputs.upload_to_release || steps.latest_release.outputs.tag || github.ref_name }}
           files: |
             dist/${{ matrix.executable }}
+            ${{ matrix.legacy_name && format('dist/{0}', matrix.legacy_name) || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -25,7 +25,13 @@ case "$os" in
       *) die "unsupported Linux architecture: $arch" ;;
     esac
     ;;
-  Darwin) asset="install-release-darwin" ;;
+  Darwin)
+    case "$arch" in
+      arm64 | aarch64) asset="install-release-darwin-aarch64" ;;
+      x86_64) asset="install-release-darwin-x86_64" ;;
+      *) die "unsupported macOS architecture: $arch" ;;
+    esac
+    ;;
   *) die "unsupported OS: $os (supported: Linux, macOS, WSL)" ;;
 esac
 
@@ -33,13 +39,22 @@ tmp_dir="$(mktemp -d /tmp/install-release.XXXXXX)"
 trap 'rm -rf "$tmp_dir"' EXIT
 cli="$tmp_dir/ir-cli"
 
+download() {
+  if command -v wget >/dev/null 2>&1; then
+    wget -q --show-progress -O "$cli" "$BASE_URL/$1"
+  elif command -v curl >/dev/null 2>&1; then
+    curl -fL --progress-bar -o "$cli" "$BASE_URL/$1"
+  else
+    die "need wget or curl"
+  fi
+}
+
 bold "Downloading $asset ..."
-if command -v wget >/dev/null 2>&1; then
-  wget -q --show-progress -O "$cli" "$BASE_URL/$asset"
-elif command -v curl >/dev/null 2>&1; then
-  curl -fL --progress-bar -o "$cli" "$BASE_URL/$asset"
-else
-  die "need wget or curl"
+if ! download "$asset"; then
+  # Releases before the per-arch macOS split only ship an arm64 `install-release-darwin`
+  [ "$asset" = "install-release-darwin-aarch64" ] || die "download failed: $asset"
+  bold "Falling back to install-release-darwin ..."
+  download "install-release-darwin" || die "download failed: install-release-darwin"
 fi
 chmod +x "$cli"
 
