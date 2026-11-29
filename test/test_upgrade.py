@@ -141,3 +141,34 @@ def test_upgrade_appimage_only_skips_sudo(monkeypatch):
     assert result.exit_code == 0
     assert installs == [("bin", False), ("pkg", True)]
     assert sudo_calls == []
+
+
+def test_upgrade_named_package_is_labelled_packages(monkeypatch):
+    installs, _ = _stub_bin_and_pkg_upgrades(monkeypatch)
+
+    result = CliRunner().invoke(cli.app, ["upgrade", "pkg", "--yes"])
+
+    assert result.exit_code == 0
+    assert installs == [("pkg", True)]
+    assert "Following packages" in result.output
+    assert "binaries" not in result.output
+
+
+def test_upgrade_tolerates_repo_url_differing_from_state_key(monkeypatch):
+    installs, _ = _stub_bin_and_pkg_upgrades(monkeypatch)
+    # e.g. the forge returns a different-cased or redirected repo url
+    monkeypatch.setattr(
+        cli_interact,
+        "get_repo_info",
+        lambda url: SimpleNamespace(
+            repo_url=url.replace("/o/", "/O/"),
+            release=lambda **kw: [
+                SimpleNamespace(tag_name="v2", published_dt=lambda: 2)
+            ],
+        ),
+    )
+
+    result = CliRunner().invoke(cli.app, ["upgrade", "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert installs == [("bin", False), ("pkg", True)]

@@ -527,13 +527,13 @@ To upgrade only one installed tool, provide its name:
 
 ##### Update installed system packages 📦
     
-If you have tools installed as packages (deb/rpm/appimage), `ir upgrade` first asks to upgrade binaries (press Enter for yes), and once those are done it asks separately whether to upgrade the pending packages (this needs sudo). To upgrade only packages, run:
+If you have tools installed as packages (deb/rpm/appimage), `ir upgrade` first asks to upgrade binaries (press Enter for yes), and once those are done it asks separately whether to upgrade the pending packages (sudo is asked for deb/rpm packages only; AppImages install without it). To upgrade only packages, run:
     
 ```bash
 ❯ ir upgrade --pkg
 ```
     
-This will prompt for sudo permissions to upgrade the system packages.
+This will prompt for sudo permissions when deb/rpm packages need upgrading.
 
 #### Pull state templates for installing tools 📄
 

@@ -105,6 +105,7 @@ def get(
 class PendingUpgrade(NamedTuple):
     """A tool with a newer version waiting to be installed."""
 
+    state_key: str  # key in the state file, as stored (not rebuilt from url)
     url: str
     version: str
     is_package: bool
@@ -153,7 +154,7 @@ def upgrade(
             )
             if versions and (force or versions[0] != state[k].tag_name):
                 with _lock:
-                    upgrades[i.name] = PendingUpgrade(i.url, versions[0], False)
+                    upgrades[i.name] = PendingUpgrade(k, i.url, versions[0], False)
             return
 
         # ── docker tools ─────────────────────────────────────────────────────
@@ -168,7 +169,7 @@ def upgrade(
             pprint(f"Checking: [blue]docker@{cli_image}:{tag}[/blue]")
             if docker_needs_update(image_ref, tag, force=force):
                 with _lock:
-                    upgrades[i.name] = PendingUpgrade(i.url, tag, False)
+                    upgrades[i.name] = PendingUpgrade(k, i.url, tag, False)
             return
 
         # ── git tools ───────────────────────────────────────────────────────
@@ -184,10 +185,11 @@ def upgrade(
             with _lock:
                 if is_package(state, k) and not packages_only and not name:
                     pkg_upgrades[i.name] = PendingUpgrade(
-                        repo.repo_url, releases[0].tag_name, True
+                        k, repo.repo_url, releases[0].tag_name, True
                     )
                 else:
                     upgrades[i.name] = PendingUpgrade(
+                        k,
                         repo.repo_url,
                         releases[0].tag_name,
                         is_package(state, k),
@@ -224,7 +226,7 @@ def upgrade(
         total = len(batch)
         for idx, tool in enumerate(batch, 1):
             pending = batch[tool]
-            k = f"{pending.url}#{tool}"
+            k = pending.state_key
             docker_opts = state[k].docker_opts
             pct = int(idx * 100 / total)
             pprint(
@@ -242,15 +244,19 @@ def upgrade(
     def batch_needs_sudo(batch: dict[str, PendingUpgrade]) -> bool:
         """deb/rpm need root; AppImages install into the user's home."""
         return any(
-            u.is_package and state[f"{u.url}#{tool}"].package_type != "AppImage"
-            for tool, u in batch.items()
+            u.is_package and state[u.state_key].package_type != "AppImage"
+            for u in batch.values()
         )
+
+    def batch_label(batch: dict[str, PendingUpgrade]) -> str:
+        """Name the batch after what it holds (a named upgrade may be a package)."""
+        return "packages" if all(u.is_package for u in batch.values()) else "binaries"
 
     # Phase 2: binaries first, then packages (each with its own prompt)
     if upgrades:
         confirm_and_install(
             upgrades,
-            "packages" if packages_only else "binaries",
+            batch_label(upgrades),
             needs_sudo=batch_needs_sudo(upgrades),
         )
     if pkg_upgrades:
