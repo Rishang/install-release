@@ -20,7 +20,8 @@ from InstallRelease.providers.mise.registry import (
     search_registry,
 )
 from InstallRelease.providers.mise.schemas import AquaAsset, MiseToolInfo
-from InstallRelease.utils import logger, mkdir, pprint, show_table
+from InstallRelease.schemas import irKey
+from InstallRelease.utils import ask_yes, logger, mkdir, pprint, show_table
 
 _GITHUB_API = "https://api.github.com"
 
@@ -186,7 +187,7 @@ class MiseInteractProvider(InteractProvider):
             no_wrap=False,
         )
         pprint("[color(34)]Install selected tool? [Y/n]: ", end="")
-        return input().strip().lower() or "y"
+        return "y" if ask_yes() else "n"
 
     # ── Step 4 ───────────────────────────────────────────────────────────
 
@@ -275,5 +276,7 @@ class MiseInteractProvider(InteractProvider):
         )
         release.hold_update = hold
 
-        state_key = f"{PROVIDER_STATE_KEY_PREFIXES['mise']}{self.toolname}#{toolname}"
+        state_key = irKey.build(
+            f"{PROVIDER_STATE_KEY_PREFIXES['mise']}{self.toolname}", toolname
+        )
         self.save_state(state_key, release)

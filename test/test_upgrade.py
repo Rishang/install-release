@@ -1,8 +1,10 @@
 from types import SimpleNamespace
 
+import pytest
 from typer.testing import CliRunner
 
-from InstallRelease import cli, cli_interact
+from InstallRelease import cli, cli_interact, utils
+from InstallRelease.schemas import irKey
 
 
 def test_upgrade_accepts_and_filters_by_name(monkeypatch):
@@ -45,7 +47,9 @@ def test_me_upgrade_keeps_running_binary_name(monkeypatch):
         assert ran == [expected]
 
 
-def _stub_bin_and_pkg_upgrades(monkeypatch, pkg_type: str = "deb") -> tuple[list, list]:
+def _stub_bin_and_pkg_upgrades(
+    monkeypatch, pkg_type: str = "deb"
+) -> tuple[list[tuple[str, bool]], list[str]]:
     """One outdated binary and one outdated package; returns (installs, sudo calls)."""
 
     def state_entry(is_pkg: bool) -> SimpleNamespace:
@@ -172,3 +176,63 @@ def test_upgrade_tolerates_repo_url_differing_from_state_key(monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert installs == [("bin", False), ("pkg", True)]
+
+
+@pytest.mark.parametrize(
+    "answer, expected",
+    [
+        ("", True),
+        ("y", True),
+        ("YES", True),
+        (" yes ", True),
+        ("n", False),
+        ("x", False),
+    ],
+)
+def test_ask_yes(monkeypatch, answer, expected):
+    monkeypatch.setattr("builtins.input", lambda: answer)
+
+    assert utils.ask_yes() is expected
+
+
+@pytest.mark.parametrize("answer, installed", [("\n", True), ("n\n", False)])
+def test_pull_install_prompt_enter_means_yes(monkeypatch, answer, installed):
+    installs = []
+    release = {
+        "url": "",
+        "name": "bin",
+        "prerelease": False,
+        "published_at": "",
+        "assets": [],
+    }
+    remote = {"https://github.com/o/bin#bin": {**release, "tag_name": "v2"}}
+    monkeypatch.setattr(cli_interact.cache, "state", {})
+    monkeypatch.setattr(
+        cli_interact,
+        "requests_session",
+        SimpleNamespace(get=lambda url: SimpleNamespace(json=lambda: remote)),
+    )
+    monkeypatch.setattr(cli_interact, "list_install", lambda **kw: None)
+    monkeypatch.setattr(
+        cli_interact, "get", lambda url, name, **kw: installs.append((url, name))
+    )
+
+    result = CliRunner().invoke(cli.app, ["pull", "--url", "x"], input=answer)
+
+    assert result.exit_code == 0, result.output
+    assert installs == ([("https://github.com/o/bin", "bin")] if installed else [])
+
+
+@pytest.mark.parametrize(
+    "url, name",
+    [
+        ("https://github.com/o/repo", "tool"),
+        ("mise:aqua:cli/cli", "gh"),
+        ("docker:library/redis", "redis"),
+    ],
+)
+def test_irkey_build_round_trips(url, name):
+    key = irKey.build(url, name)
+
+    assert key == f"{url}#{name}"
+    assert irKey.parse(key) == irKey(url, name)

@@ -12,7 +12,8 @@ from InstallRelease.providers.base import PROVIDER_STATE_KEY_PREFIXES, InteractP
 from InstallRelease.providers.docker.config import WRAPPER_TEMPLATE
 from InstallRelease.providers.docker.schemas import DockerImage
 from InstallRelease.providers.git.schemas import Release
-from InstallRelease.utils import logger, mkdir, pprint, show_table
+from InstallRelease.schemas import irKey
+from InstallRelease.utils import ask_yes, logger, mkdir, pprint, show_table
 
 
 def _get_local_digest(cli_ref: str) -> str:
@@ -138,7 +139,7 @@ class DockerInteractProvider(InteractProvider):
             title=f"Install {toolname} (via Docker)",
         )
         pprint("[color(34)]Install selected tool [Y/n]: ", end="")
-        return input().strip().lower() or "y"
+        return "y" if ask_yes() else "n"
 
     # ── Step 4 ───────────────────────────────────────────────────────────
 
@@ -204,7 +205,9 @@ class DockerInteractProvider(InteractProvider):
         if image is None:
             return
 
-        state_key = f"{PROVIDER_STATE_KEY_PREFIXES['docker']}{image.image}#{toolname}"
+        state_key = irKey.build(
+            f"{PROVIDER_STATE_KEY_PREFIXES['docker']}{image.image}", toolname
+        )
         if docker_opts is None:
             cached = self.load_state(state_key)
             docker_opts = (cached.docker_opts if cached else None) or ""

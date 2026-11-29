@@ -28,7 +28,7 @@ from InstallRelease.providers.git.forgejo import ForgejoInfo, SelfHostedForgejoI
 from InstallRelease.providers.git.github import GitHubInfo
 from InstallRelease.providers.git.gitlab import GitlabInfo, SelfHostedGitlabInfo
 from InstallRelease.providers.git.schemas import Release, ReleaseAssets
-from InstallRelease.schemas import CODEBERG_HOST, GITLAB_HOST
+from InstallRelease.schemas import CODEBERG_HOST, GITLAB_HOST, irKey
 from InstallRelease.utils import (
     DIM_TABLE_THEME,
     download,
@@ -386,7 +386,7 @@ class GitInteractProvider(InteractProvider):
 
         # Build matching hints
         toolname = self.repo.repo_name.lower() if is_none(name) else name.lower()
-        state_key = f"{self.repo.repo_url}#{toolname}"
+        state_key = irKey.build(self.repo.repo_url, toolname)
         cached = load_state(state_key)
         cached_words = cached.custom_release_words if cached else None
         extra_words = custom_words or cached_words

@@ -26,6 +26,7 @@ from InstallRelease.providers.mise.main import MiseInteractProvider
 from InstallRelease.schemas import irKey
 from InstallRelease.utils import (
     PackageVersion,
+    ask_yes,
     is_none,
     logger,
     pprint,
@@ -127,9 +128,11 @@ def upgrade(
     state: TypeState = cache.state
     keys = [k for k in state if not name or irKey.parse(k).name == name]
 
-    # Upgrade candidates by tool name; packages are asked about after binaries
-    upgrades: dict[str, PendingUpgrade] = {}
-    pkg_upgrades: dict[str, PendingUpgrade] = {}
+    # Upgrade candidates by tool name. The first batch is usually binaries, but
+    # holds packages too with --pkg or a named tool; otherwise packages wait
+    # in their own batch, prompted for after the first one.
+    first_batch: dict[str, PendingUpgrade] = {}
+    pkg_batch: dict[str, PendingUpgrade] = {}
     _lock = threading.Lock()
     _mise = PROVIDER_STATE_KEY_PREFIXES["mise"]
     _docker = PROVIDER_STATE_KEY_PREFIXES["docker"]
@@ -154,7 +157,7 @@ def upgrade(
             )
             if versions and (force or versions[0] != state[k].tag_name):
                 with _lock:
-                    upgrades[i.name] = PendingUpgrade(k, i.url, versions[0], False)
+                    first_batch[i.name] = PendingUpgrade(k, i.url, versions[0], False)
             return
 
         # ── docker tools ─────────────────────────────────────────────────────
@@ -169,7 +172,7 @@ def upgrade(
             pprint(f"Checking: [blue]docker@{cli_image}:{tag}[/blue]")
             if docker_needs_update(image_ref, tag, force=force):
                 with _lock:
-                    upgrades[i.name] = PendingUpgrade(k, i.url, tag, False)
+                    first_batch[i.name] = PendingUpgrade(k, i.url, tag, False)
             return
 
         # ── git tools ───────────────────────────────────────────────────────
@@ -184,11 +187,11 @@ def upgrade(
         if releases[0].published_dt() > state[k].published_dt() or force:
             with _lock:
                 if is_package(state, k) and not packages_only and not name:
-                    pkg_upgrades[i.name] = PendingUpgrade(
+                    pkg_batch[i.name] = PendingUpgrade(
                         k, repo.repo_url, releases[0].tag_name, True
                     )
                 else:
-                    upgrades[i.name] = PendingUpgrade(
+                    first_batch[i.name] = PendingUpgrade(
                         k,
                         repo.repo_url,
                         releases[0].tag_name,
@@ -198,7 +201,7 @@ def upgrade(
     # Phase 1: concurrent version checks
     threads(task, data=keys, max_workers=20, return_result=False)
 
-    if not upgrades and not pkg_upgrades:
+    if not first_batch and not pkg_batch:
         pprint("[bold green]All tools are onto latest version")
         return
 
@@ -211,8 +214,7 @@ def upgrade(
         pprint(f"\n[bold blue]Upgrade these {label}, (Y/n):", end=" ")
 
         if not skip_prompt:
-            r = input().strip().lower()
-            if r not in ("", "y", "yes"):
+            if not ask_yes():
                 return
 
         if needs_sudo:
@@ -244,24 +246,28 @@ def upgrade(
     def batch_needs_sudo(batch: dict[str, PendingUpgrade]) -> bool:
         """deb/rpm need root; AppImages install into the user's home."""
         return any(
-            u.is_package and state[u.state_key].package_type != "AppImage"
-            for u in batch.values()
+            pending.is_package and state[pending.state_key].package_type != "AppImage"
+            for pending in batch.values()
         )
 
     def batch_label(batch: dict[str, PendingUpgrade]) -> str:
         """Name the batch after what it holds (a named upgrade may be a package)."""
-        return "packages" if all(u.is_package for u in batch.values()) else "binaries"
+        return (
+            "packages"
+            if all(pending.is_package for pending in batch.values())
+            else "binaries"
+        )
 
     # Phase 2: binaries first, then packages (each with its own prompt)
-    if upgrades:
+    if first_batch:
         confirm_and_install(
-            upgrades,
-            batch_label(upgrades),
-            needs_sudo=batch_needs_sudo(upgrades),
+            first_batch,
+            batch_label(first_batch),
+            needs_sudo=batch_needs_sudo(first_batch),
         )
-    if pkg_upgrades:
+    if pkg_batch:
         confirm_and_install(
-            pkg_upgrades, "packages", needs_sudo=batch_needs_sudo(pkg_upgrades)
+            pkg_batch, "packages", needs_sudo=batch_needs_sudo(pkg_batch)
         )
 
 
@@ -455,8 +461,7 @@ def pull_state(url: str = "", override: bool = False) -> None:
     pprint("\n[bold magenta]Following tool will get Installed.\n")
     pprint("[bold blue]Install these tools, (Y/n):", end=" ")
 
-    _i = input()
-    if _i.lower() != "y":
+    if not ask_yes():
         return None
 
     for key in temp:
