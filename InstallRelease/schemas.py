@@ -25,3 +25,8 @@ class irKey(NamedTuple):
             raise ValueError(f"Invalid key format (missing '#'): {value}")
         url, _, name = value.rpartition("#")
         return cls(url=url, name=name)
+
+    @staticmethod
+    def build(url: str, name: str) -> str:
+        """Build the state key string that ``parse`` reads back."""
+        return f"{url}#{name}"

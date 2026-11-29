@@ -120,6 +120,11 @@ def filter_dataclass(data: dict, obj):
 FilterDataclass = filter_dataclass  # backward-compat alias
 
 
+def ask_yes() -> bool:
+    """Read a (Y/n) answer from stdin; Enter, "y" and "yes" mean yes."""
+    return input().strip().lower() in ("", "y", "yes")
+
+
 def is_none(val) -> bool:
     """True for None, empty str/dict/list, or any non-collection type."""
     return not isinstance(val, (str, dict, list)) or not val
