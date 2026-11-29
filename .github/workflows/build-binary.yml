@@ -16,6 +16,8 @@ permissions:
 jobs:
   build:
     strategy:
+      # Keep building other platforms if one job fails (e.g. the Intel macOS runner)
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
@@ -34,7 +36,9 @@ jobs:
             executable: install-release-darwin-aarch64
             pkg_deps: patchelf libmagic
             build_args: "--onefile-tempdir-spec=/tmp/nuitka-extract/install-release"
-          - os: macos-15-intel # Intel
+          # Intel. macos-15-intel is GitHub's last x86_64 macOS image (supported
+          # until ~Aug 2027); drop this entry once it is retired.
+          - os: macos-15-intel
             executable: install-release-darwin-x86_64
             pkg_deps: patchelf libmagic
             build_args: "--onefile-tempdir-spec=/tmp/nuitka-extract/install-release"
