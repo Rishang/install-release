@@ -48,6 +48,7 @@ class Release:
     docker_opts: str | None = None
     hold_update: bool | None = field(default=False)
     custom_release_words: list[str] | None = field(default=None)
+    regex: str | None = field(default=None)
     package_type: str | None = field(
         default="binary"
     )  # "deb", "rpm", "AppImage", "binary"

@@ -59,6 +59,7 @@ def get(
     url: str,
     version: str = "",
     asset_file: str = "",
+    regex: str = "",
     local: bool = True,
     prompt: bool = False,
     name: str | None = None,
@@ -95,6 +96,7 @@ def get(
     provider.get(
         version=version,
         asset_file=asset_file,
+        regex=regex,
         local=local,
         prompt=prompt,
         name=name,
