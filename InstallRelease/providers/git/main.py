@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import platform
-import re
 import sys
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -137,14 +136,6 @@ def _show_pkg_hint(
         )
 
 
-def _filter_assets_by_regex(
-    candidates: list[Release], pattern: re.Pattern[str]
-) -> None:
-    """Narrow each release's assets to those matching *pattern*."""
-    for release in candidates:
-        release.assets = [a for a in release.assets if pattern.search(a.name)]
-
-
 def _selectable_assets(release: Release) -> dict[int, ReleaseAssets]:
     selectable = [
         asset
@@ -242,18 +233,6 @@ class GitInteractProvider(InteractProvider):
         extra_words: list[str] | None = hints.get("extra_words")
         disable_adjustments: bool = hints.get("disable_adjustments", False)
         known_names: set[str] = hints.get("known_names", set())
-        regex: str = hints.get("regex", "")
-
-        compiled_regex: re.Pattern[str] | None = None
-        if not is_none(regex):
-            try:
-                compiled_regex = re.compile(regex)
-            except re.error as exc:
-                logger.error(f"Invalid regex '{regex}': {exc}")
-                return None
-
-        if compiled_regex is not None:
-            _filter_assets_by_regex(candidates, compiled_regex)
 
         if self.package_mode:
             if not self.package_type:
@@ -302,7 +281,6 @@ class GitInteractProvider(InteractProvider):
                 extra_words=extra_words,
                 disable_adjustments=disable_adjustments,
                 known_names=known_names,
-                regex=regex,
             )
 
         logger.error("No suitable release assets found")
@@ -391,7 +369,6 @@ class GitInteractProvider(InteractProvider):
         **kwargs: Any,
     ) -> None:
         asset_file: str = kwargs.get("asset_file", "")
-        regex: str = kwargs.get("regex", "")
         custom_words = (
             _extract_words_from_filename(asset_file)
             if not is_none(asset_file)
@@ -414,8 +391,6 @@ class GitInteractProvider(InteractProvider):
         cached_words = cached.custom_release_words if cached else None
         extra_words = custom_words or cached_words
         disable_adjustments = extra_words is not None
-        cached_regex = cached.regex if cached else None
-        effective_regex = regex if not is_none(regex) else (cached_regex or "")
 
         known_names: set[str] = set()
         if not is_none(asset_file):
@@ -431,7 +406,6 @@ class GitInteractProvider(InteractProvider):
             extra_words=extra_words,
             disable_adjustments=disable_adjustments,
             known_names=known_names,
-            regex=effective_regex,
         )
         if asset is None:
             return
@@ -466,5 +440,4 @@ class GitInteractProvider(InteractProvider):
             release.custom_release_words = resolved_words
         if self.repo.info and self.repo.info.description:
             release.description = self.repo.info.description
-        release.regex = effective_regex if not is_none(effective_regex) else None
         self.save_state(state_key, release)

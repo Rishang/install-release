@@ -80,9 +80,6 @@ def get(
     asset_file: str = typer.Option(
         "", "-f", "--file", help="Select a specific release asset filename."
     ),
-    regex: str = typer.Option(
-        "", "-r", "--regex", help="Filter release assets using a regular expression."
-    ),
     name: str = typer.Option(
         "",
         "-n",
@@ -115,7 +112,6 @@ def get(
         url,
         version=tag_name,
         asset_file=asset_file,
-        regex=regex,
         prompt=not approve,
         name=name,
         pkg=pkg,
