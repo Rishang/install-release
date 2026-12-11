@@ -129,6 +129,8 @@ def test_dbus_entry_without_exec_gets_exec(tmp_path, monkeypatch):
         ("env -u X FOO=1 foo %F", False, "env -u X FOO=1 APP %F"),
         ("/usr/bin/env FOO=1 foo %U", False, "/usr/bin/env FOO=1 APP %U"),
         ('sh -c "foo --bar"', False, "APP"),
+        ("LD_LIBRARY_PATH=usr/lib gopeed %u", False, "APP %u"),  # gopeed 2.0
+        ("A=1 B=2 foo", False, "APP"),
         ("AppRun --no-sandbox %U", True, "APP --no-sandbox %U"),
         ("foo %U", True, "APP --no-sandbox %U"),
         ("", False, "APP"),
