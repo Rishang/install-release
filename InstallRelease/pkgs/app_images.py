@@ -20,6 +20,7 @@ _EXEC_TOKEN = re.compile(r'(?:"(?:[^"\\]|\\.)*"|[^\s"])+')
 # Characters that force an Exec= argument to be quoted (desktop entry spec).
 _EXEC_RESERVED = set(" \t\n\"'\\><~|&;$*?#()`")
 _ENV_OPTS_WITH_ARG = {"-u", "--unset", "-C", "--chdir"}
+_ENV_ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
 
 def desktop_parser() -> configparser.RawConfigParser:
@@ -54,11 +55,18 @@ def _point_exec_at(exec_val: str, appimage: str, no_sandbox: bool) -> str:
         i = 1
         while i < len(words) and (words[i].startswith("-") or "=" in words[i]):
             i += 2 if words[i] in _ENV_OPTS_WITH_ARG else 1
+    # Bare `VAR=val prog` (no `env`) isn't valid Exec=: launchers would run
+    # "VAR=val" as the program. Keep the assignments behind `env`.
+    bare_env = False
+    while i < len(words) and _ENV_ASSIGN.match(words[i]):
+        i, bare_env = i + 1, True
 
     if i >= len(tokens):
         prefix, rest = "", ""
     else:
         prefix, rest = exec_val[: tokens[i].start()], exec_val[tokens[i].end() :]
+        if bare_env:
+            prefix = "env " + prefix
         if Path(words[i]).name in ("sh", "bash"):
             # shortcut: shell-wrapped commands aren't parsed, so the app gets
             # no args; parse the -c string if an AppImage ever needs them.
