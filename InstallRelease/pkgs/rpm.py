@@ -38,7 +38,7 @@ class RpmPackage(PackageInstallerABC):
 
     def _file_conflicts(self, source_path: Path) -> list[str]:
         """Dry-run the install and return rpm's file-conflict lines."""
-        result = sh(f"sudo rpm -ivh --test {source_path}")
+        result = sh(f"sudo rpm -Uvh --test {source_path}")
         return [
             line.strip()
             for line in result.stdout + result.stderr
@@ -58,7 +58,7 @@ class RpmPackage(PackageInstallerABC):
 
         manager = _manager()
         cmd = (
-            f"sudo rpm -ivh {source_path}"
+            f"sudo rpm -Uvh {source_path}"
             if manager == "rpm"
             else f"sudo {manager} install -y {source_path}"
         )
@@ -73,7 +73,7 @@ class RpmPackage(PackageInstallerABC):
                 f"Only {BUILD_ID_DIR} debug links conflict with an installed "
                 "package; retrying without them."
             )
-            retry = f"sudo rpm -ivh --excludepath={BUILD_ID_DIR} {source_path}"
+            retry = f"sudo rpm -Uvh --excludepath={BUILD_ID_DIR} {source_path}"
             if sh(retry, interactive=True).returncode == 0:
                 return self.package_name
 

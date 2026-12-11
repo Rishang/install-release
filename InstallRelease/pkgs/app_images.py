@@ -56,7 +56,7 @@ def _point_exec_at(exec_val: str, appimage: str, no_sandbox: bool) -> str:
         while i < len(words) and (words[i].startswith("-") or "=" in words[i]):
             i += 2 if words[i] in _ENV_OPTS_WITH_ARG else 1
     # Bare `VAR=val prog` (no `env`) isn't valid Exec=: launchers would run
-    # "VAR=val" as the program. Skip the assignments and drop them.
+    # "VAR=val" as the program. Keep the assignments behind `env`.
     bare_env = False
     while i < len(words) and _ENV_ASSIGN.match(words[i]):
         i, bare_env = i + 1, True
@@ -66,7 +66,7 @@ def _point_exec_at(exec_val: str, appimage: str, no_sandbox: bool) -> str:
     else:
         prefix, rest = exec_val[: tokens[i].start()], exec_val[tokens[i].end() :]
         if bare_env:
-            prefix = ""
+            prefix = "env " + prefix
         if Path(words[i]).name in ("sh", "bash"):
             # shortcut: shell-wrapped commands aren't parsed, so the app gets
             # no args; parse the -c string if an AppImage ever needs them.

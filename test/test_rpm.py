@@ -43,7 +43,9 @@ def test_build_id_conflict_retries_with_excludepath(monkeypatch, installer):
 
     assert installer.install("x") == "motrix"
     assert ran[0].startswith("sudo dnf install -y")
-    assert "--excludepath=/usr/lib/.build-id" in ran[-1]
+    # -U, not -i: a later upgrade of the same app must not conflict with itself.
+    assert any(c.startswith("sudo rpm -Uvh --test") for c in ran)
+    assert ran[-1].startswith("sudo rpm -Uvh --excludepath=/usr/lib/.build-id")
 
 
 def test_other_file_conflict_does_not_retry(monkeypatch, installer):
