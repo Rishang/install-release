@@ -347,16 +347,143 @@ class ReleaseScorer:
         # When adjustments are disabled and the caller supplied extra words,
         # prefer an exact full-word match over the raw score winner.
         if self.disable_adjustments and self._extra_words_set:
-            for name, _ in valid:
-                release_words = set(to_words(name, ignore_words=["v", "unknown"]))
+            stem_target_words = {
+                w.lstrip(".").lower()
+                for w in self._extra_words_set
+                if w.strip(".") and w.lstrip(".").lower() != (self.package_family or "")
+            }
+
+            def _exact_words(asset_name: str) -> set[str]:
+                lower_name = asset_name.lower()
+                for ext in sorted(PENALTY_EXTENSIONS, key=len, reverse=True):
+                    if lower_name.endswith(ext):
+                        lower_name = lower_name[: -len(ext)]
+                        break
+                else:
+                    lower_name = re.sub(
+                        r"\.(?:deb|rpm|apk|appimage|tar\.(?:gz|xz|bz2|zst)|tgz|zip|7z|exe|msi|dmg|pkg)$",
+                        "",
+                        lower_name,
+                    )
+                return {
+                    w.strip(".")
+                    for w in to_words(lower_name, ignore_words=["v", "unknown"])
+                    if w.strip(".")
+                }
+
+            tokenized_valid = [
+                (
+                    name,
+                    _exact_words(name),
+                    set(to_words(name, ignore_words=["v", "unknown"])),
+                )
+                for name, _ in valid
+            ]
+
+            def _compat_rank(asset_name: str) -> tuple[int, int, int, int]:
+                lower = asset_name.lower()
+                pkg_type = self._asset_package_type(lower)
+
+                is_foreign_archive = lower.endswith(
+                    (".pkg.tar.zst", ".pkg.tar.xz", ".pkg.tar.gz", ".flatpak", ".snap")
+                )
+                if self.package_family:
+                    if pkg_type == self.package_family and not is_foreign_archive:
+                        pkg_rank = 0
+                    elif is_foreign_archive:
+                        pkg_rank = 3
+                    elif pkg_type is None:
+                        pkg_rank = 1
+                    else:
+                        pkg_rank = 2
+                else:
+                    pkg_rank = (
+                        0
+                        if pkg_type in {"deb", "rpm"} and not is_foreign_archive
+                        else 1
+                    )
+
+                if self.platform == "linux":
+                    wrong_os = lower.endswith((".exe", ".msi", ".dmg"))
+                elif self.platform == "windows":
+                    wrong_os = lower.endswith((".deb", ".rpm", ".appimage", ".dmg"))
+                elif self.platform == "darwin":
+                    wrong_os = lower.endswith(
+                        (".deb", ".rpm", ".appimage", ".exe", ".msi")
+                    )
+                else:
+                    wrong_os = False
+
+                os_rank = (
+                    0
+                    if (self.platform in lower and not wrong_os)
+                    else (1 if not wrong_os else 2)
+                )
+
+                has_musl = "musl" in lower
+                has_glibc = any(w in lower for w in ("glibc", "gnu"))
+                if self.is_glibc:
+                    libc_rank = 2 if has_musl else (0 if has_glibc else 1)
+                else:
+                    libc_rank = 0 if has_musl else 1
+
+                return (
+                    pkg_rank,
+                    os_rank,
+                    libc_rank,
+                    0 if not self._is_penalised(lower) else 1,
+                )
+
+            if stem_target_words:
+                exact_matches = [
+                    (name, score)
+                    for (name, exact_words, _), (_, score) in zip(
+                        tokenized_valid, valid, strict=True
+                    )
+                    if exact_words == stem_target_words
+                ]
+                if exact_matches:
+                    exact_matches.sort(
+                        key=lambda item: (
+                            _compat_rank(item[0]),
+                            -item[1],
+                            len(self._tie_breaker_tokens(item[0])),
+                            item[0],
+                        )
+                    )
+                    chosen = exact_matches[0][0]
+                    logger.debug(
+                        f"Exact token set match: '{chosen}' matches {self.extra_words}"
+                    )
+                    return chosen
+
+            for name, _, release_words in tokenized_valid:
                 if self._extra_words_set.issubset(release_words):
                     logger.debug(
-                        f"Exact word match: '{name}' contains all words {self.extra_words}"
+                        f"Subset word match: '{name}' contains all words {self.extra_words}"
                     )
                     return name
 
+            ranked_valid = sorted(
+                valid,
+                key=lambda item: (
+                    _compat_rank(item[0]),
+                    -item[1],
+                    len(self._tie_breaker_tokens(item[0])),
+                    item[0],
+                ),
+            )
+            chosen = ranked_valid[0][0]
+            logger.debug(f"Compatibility-ranked fallback selected: '{chosen}'")
+            return chosen
+
         logger.debug(f"Selected: '{best_name}' (score: {best_score:.3f})")
         return best_name
+
+    def _tie_breaker_tokens(self, release_name: str) -> list[str]:
+        """Return non-hash word tokens for deterministic tie-breaking."""
+        words = to_words(release_name, ignore_words=["v", "unknown"])
+        return [w for w in words if not re.fullmatch(r"[0-9a-f]{6,}", w)]
 
     def score_multiple(self, release_names: list[str]) -> list[tuple[str, float]]:
         """Score and sort multiple releases by descending score.
@@ -365,7 +492,10 @@ class ReleaseScorer:
             List of (name, score) tuples sorted by score descending.
         """
         scored = [(name, self.score(name)) for name in release_names]
-        return sorted(scored, key=lambda x: x[1], reverse=True)
+        return sorted(
+            scored,
+            key=lambda x: (-x[1], len(self._tie_breaker_tokens(x[0])), x[0]),
+        )
 
     def get_info(self) -> dict[str, Any]:
         """
