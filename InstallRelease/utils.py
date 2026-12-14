@@ -369,6 +369,6 @@ def to_words(text: str, ignore_words: list[str] | None = None) -> list[str]:
     ignore_words = ignore_words or []
     return [
         w
-        for part in text.lower().replace("_", "-").split("-")
+        for part in text.lower().replace("_", "-").replace(".", "-").split("-")
         if (w := re.sub(r"\d", "", part)) and w not in ignore_words
     ]
