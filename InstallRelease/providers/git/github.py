@@ -103,3 +103,6 @@ class GitHubInfo(RepoInfo):
             return []
 
         return self.response
+
+    def raw_file_url(self, ref: str, path: str) -> str:
+        return f"https://raw.githubusercontent.com/{self.owner}/{self.repo_name}/{ref}/{path}"

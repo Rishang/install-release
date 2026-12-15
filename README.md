@@ -645,3 +645,7 @@ Older versions stored a single token string per provider. On first run, `ir` con
 ```text
 WARNING  Config format changed: 'gitlab_token' is now a per-host map; migrated your token to host 'gitlab.com'.
 ```
+
+## `install.sh` packages
+
+Select `install.sh` during `ir get` to install or upgrade script-based tools. `ir rm` runs `uninstall.sh` only if the repository ships one; otherwise it warns and removes only `ir` state.

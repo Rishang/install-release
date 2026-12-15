@@ -5,7 +5,7 @@ from datetime import datetime
 
 from InstallRelease.utils import FilterDataclass
 
-_valid_install_methods = ["binary", "package"]
+_valid_install_methods = ["binary", "package", "install.sh"]
 _valid_package_types = ["deb", "rpm", "AppImage", "binary"]
 
 

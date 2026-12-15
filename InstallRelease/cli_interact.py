@@ -299,7 +299,7 @@ def list_install(
             {
                 "name": irKey.parse(key).name,
                 "version": release.tag_name,
-                "type": release.package_type if release.is_package else "binary",
+                "type": release.package_type if release.is_package else release.install_method or "binary",
                 "hold": bool(release.hold_update),
                 "url": release.url,
                 "description": release.description or "",
@@ -366,6 +366,35 @@ def get_info(name: str) -> None:
     exit(1)
 
 
+
+def _find_and_run_uninstall_sh(release, toolname: str) -> bool:
+    """Download and run uninstall.sh if available for an install.sh tool."""
+    if not release.url:
+        return True
+    import shlex
+    from tempfile import TemporaryDirectory
+
+    from InstallRelease.helper.install import download
+    from InstallRelease.providers.git.main import get_repo_info
+
+    repo = get_repo_info(release.url)
+    found_url = repo.find_script("uninstall.sh", release.tag_name or "")
+    if not found_url:
+        logger.warning(
+            f"No uninstall.sh found for {toolname}. Removing it from ir's list only; its files are still installed."
+        )
+        return True
+
+    with TemporaryDirectory(prefix=f"un_{toolname}_") as tmp_dir:
+        script_path = download(found_url, tmp_dir)
+        out = sh(f"bash {shlex.quote(script_path)}", interactive=True)
+        if out.returncode != 0:
+            logger.error(f"uninstall.sh failed with exit code {out.returncode}")
+            return False
+    return True
+
+
+
 def remove(name: str) -> None:
     """Uninstall a tool by name — removes the binary/package and clears state."""
     state_info()
@@ -379,7 +408,10 @@ def remove(name: str) -> None:
             pop_key = key
             release = state[key]
 
-            if is_package(state, key):
+            if release.install_method == "install.sh":
+                if not _find_and_run_uninstall_sh(release, name):
+                    return
+            elif is_package(state, key):
                 if not release.package_type or release.package_type == "binary":
                     logger.warning(f"{name} was not installed as a package")
                 else:

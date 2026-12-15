@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import platform
+import shlex
 import sys
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -36,6 +37,7 @@ from InstallRelease.utils import (
     logger,
     mkdir,
     pprint,
+    sh,
     show_table,
     to_words,
 )
@@ -136,17 +138,32 @@ def _show_pkg_hint(
         )
 
 
-def _selectable_assets(release: Release) -> dict[int, ReleaseAssets]:
+def _selectable_assets(
+    release: Release, root_script_url: str | None = None
+) -> dict[int, ReleaseAssets]:
+    asset_scripts = [a for a in release.assets if a.name.lower() == "install.sh"]
     selectable = [
         asset
         for asset in release.assets
-        if not any(asset.name.lower().endswith(ext) for ext in PENALTY_EXTENSIONS)
+        if asset.name.lower() != "install.sh"
+        and not any(asset.name.lower().endswith(ext) for ext in PENALTY_EXTENSIONS)
     ]
+    if root_script_url:
+        selectable.append(
+            ReleaseAssets(
+                name="install.sh",
+                browser_download_url=root_script_url,
+            )
+        )
+    elif asset_scripts:
+        selectable.append(asset_scripts[0])
     return dict(enumerate(selectable, 1))
 
 
-def _show_release_assets(release: Release, toolname: str) -> dict[int, ReleaseAssets]:
-    choices = _selectable_assets(release)
+def _show_release_assets(
+    release: Release, toolname: str, root_script_url: str | None = None
+) -> dict[int, ReleaseAssets]:
+    choices = _selectable_assets(release, root_script_url=root_script_url)
     if not choices:
         pprint("[red]No assets available for this release[/red]")
         return choices
@@ -166,8 +183,10 @@ def _show_release_assets(release: Release, toolname: str) -> dict[int, ReleaseAs
     return choices
 
 
-def _select_asset_by_id(release: Release, selection: str) -> ReleaseAssets | None:
-    choices = _selectable_assets(release)
+def _select_asset_by_id(
+    release: Release, selection: str, root_script_url: str | None = None
+) -> ReleaseAssets | None:
+    choices = _selectable_assets(release, root_script_url=root_script_url)
     try:
         sid = int(selection)
     except ValueError:
@@ -196,10 +215,13 @@ class GitInteractProvider(InteractProvider):
         self.package_type: str | None = package_type or os_package_type
         self._releases: list[Release] = []
         self._selected_release: Release | None = None
+        self._root_install_script_url: str | None = None
 
     def resolve(self, version: str = "", pre_release: bool = False) -> list[Release]:
         pre_release = pre_release or pre_release_enabled()
         self._releases = self.repo.release(tag_name=version, pre_release=pre_release)
+        ref = version or (self._releases[0].tag_name if self._releases else "")
+        self._root_install_script_url = self.repo.find_script("install.sh", ref)
         return self._releases
 
     def _filter_assets_for_pkg_mode(self, candidates: list[Release]) -> None:
@@ -248,6 +270,11 @@ class GitInteractProvider(InteractProvider):
         self._selected_release = candidates[0]
 
         # Fast path: exact asset name match from --file or cache
+        if "install.sh" in known_names and self._root_install_script_url:
+            return ReleaseAssets(
+                name="install.sh",
+                browser_download_url=self._root_install_script_url,
+            )
         for a in candidates[0].assets:
             if a.name in known_names:
                 logger.debug(f"Exact asset match: '{a.name}'")
@@ -302,7 +329,7 @@ class GitInteractProvider(InteractProvider):
             f"\n[magenta]🔮 Language : {info.language or 'N/A'}"
             f"\n[yellow]🔥 Title    : {info.description}"
         )
-        _show_release_assets(release, toolname)
+        _show_release_assets(release, toolname, root_script_url=self._root_install_script_url)
         show_table(
             data=[
                 {
@@ -325,6 +352,16 @@ class GitInteractProvider(InteractProvider):
         release = self._selected_release
         if release is None:
             return False
+
+        if candidate.name == "install.sh":
+            script_path = download(candidate.browser_download_url, temp_dir)
+            out = sh(f"bash {shlex.quote(script_path)}", interactive=True)
+            if out.returncode != 0:
+                logger.error(f"install.sh failed with exit code {out.returncode}")
+                return False
+            release.assets = [candidate]
+            release.install_method = "install.sh"
+            return True
 
         asset_pkg = detect_package_type_from_asset_name(candidate.name)
         effective_pkg = asset_pkg or (self.package_type if self.package_mode else None)
@@ -395,7 +432,9 @@ class GitInteractProvider(InteractProvider):
         known_names: set[str] = set()
         if not is_none(asset_file):
             known_names.add(asset_file)
-        if cached and cached.assets:
+        if cached and cached.install_method == "install.sh":
+            known_names.add("install.sh")
+        elif cached and cached.assets:
             known_names.add(cached.assets[0].name)
 
         _show_pkg_hint(releases, self.package_mode, self.repo.repo_url)
@@ -418,7 +457,7 @@ class GitInteractProvider(InteractProvider):
             if decision != "y":
                 if self._selected_release is None:
                     return
-                selected = _select_asset_by_id(self._selected_release, decision)
+                selected = _select_asset_by_id(self._selected_release, decision, root_script_url=self._root_install_script_url)
                 if selected is None:
                     return
                 asset = selected

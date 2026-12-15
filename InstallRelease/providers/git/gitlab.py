@@ -61,6 +61,9 @@ class GitlabInfo(RepoInfo):
         repo_url = self._validate_url(repo_url, "gitlab.com")
         return "gitlab.com", "/".join(repo_url.split("/")[-2:])
 
+    def raw_file_url(self, ref: str, path: str) -> str:
+        return f"https://{self.host}/{self.project_path}/-/raw/{ref}/{path}"
+
     def _req(self, url: str) -> dict[str, Any]:
         headers = self.headers.copy()
 
@@ -157,3 +160,4 @@ class SelfHostedGitlabInfo(GitlabInfo):
 
     def _resolve(self, repo_url: str) -> tuple[str, str]:
         return split_prefixed_url(repo_url, "gitlab@")
+
