@@ -72,6 +72,10 @@ class RepoInfo(Provider):
     def repository(self) -> dict[str, Any]:
         return self._req(self.api)
 
+    def root_install_script_url(self, ref: str = "") -> str | None:
+        """Return a raw download URL for root install.sh if present, else None."""
+        return None
+
 
 # ── Release selection ───────────────────────────────────────────────────
 
