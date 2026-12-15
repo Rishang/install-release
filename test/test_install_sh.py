@@ -1,0 +1,166 @@
+from unittest.mock import MagicMock, patch
+
+from InstallRelease.cli_interact import list_install
+from InstallRelease.providers.git.github import GitHubInfo
+from InstallRelease.providers.git.main import _selectable_assets
+from InstallRelease.providers.git.schemas import (
+    Release,
+    ReleaseAssets,
+    TypeState,
+)
+from InstallRelease.schemas import irKey
+
+
+def _make_release(assets: list[ReleaseAssets] | None = None) -> Release:
+    return Release(
+        url="https://github.com/example/tool",
+        name="tool",
+        tag_name="v1.0.0",
+        prerelease=False,
+        published_at="2026-01-01T00:00:00Z",
+        assets=assets or [],
+    )
+
+
+def test_selectable_assets_prefers_root_script_over_asset():
+    rel = _make_release(
+        [
+            ReleaseAssets(name="tool-linux.tar.gz", browser_download_url="https://example.com/t.tar.gz"),
+            ReleaseAssets(name="install.sh", browser_download_url="https://example.com/asset/install.sh"),
+        ]
+    )
+    choices = _selectable_assets(
+        rel, root_script_url="https://raw.githubusercontent.com/example/tool/v1.0.0/install.sh"
+    )
+    install_choices = [a for a in choices.values() if a.name == "install.sh"]
+    assert len(install_choices) == 1
+    assert (
+        install_choices[0].browser_download_url
+        == "https://raw.githubusercontent.com/example/tool/v1.0.0/install.sh"
+    )
+
+
+def test_selectable_assets_falls_back_to_asset_script():
+    rel = _make_release(
+        [
+            ReleaseAssets(name="install.sh", browser_download_url="https://example.com/asset/install.sh"),
+        ]
+    )
+    choices = _selectable_assets(rel, root_script_url=None)
+    assert len(choices) == 1
+    assert choices[1].name == "install.sh"
+    assert choices[1].browser_download_url == "https://example.com/asset/install.sh"
+
+
+def test_github_finds_scripts_and_bin_paths():
+    with patch.object(
+        GitHubInfo,
+        "_req",
+        return_value={"name": "demo", "full_name": "example/demo", "description": ""},
+    ):
+        repo = GitHubInfo("https://github.com/example/demo")
+
+    expected_url = "https://raw.githubusercontent.com/example/demo/master/scripts/install.sh"
+
+    def _fake_head(url, timeout=5, allow_redirects=True):
+        resp = MagicMock()
+        resp.status_code = 200 if url == expected_url else 404
+        return resp
+
+    with patch("InstallRelease.providers.git.github.requests.head", side_effect=_fake_head):
+        assert repo.root_install_script_url(ref="v1.0.0") == expected_url
+
+
+def test_list_install_shows_install_sh_type(capsys):
+    rel = Release(
+        url="https://github.com/example/tool",
+        name="tool",
+        tag_name="v1.0.0",
+        prerelease=False,
+        published_at="2026-01-01T00:00:00Z",
+        assets=[],
+        install_method="install.sh",
+        package_type="install.sh",
+    )
+    state: TypeState = {irKey.build("https://github.com/example/tool", "tool"): rel}
+    list_install(state=state, as_json=True)
+    out = capsys.readouterr().out
+    assert '"type": "install.sh"' in out
+
+
+def test_list_install_table_colors_install_sh_magenta(capsys):
+    rel = Release(
+        url="https://github.com/example/tool",
+        name="tool",
+        tag_name="v1.0.0",
+        prerelease=False,
+        published_at="2026-01-01T00:00:00Z",
+        assets=[],
+        install_method="install.sh",
+        package_type="install.sh",
+    )
+    state: TypeState = {irKey.build("https://github.com/example/tool", "tool"): rel}
+    list_install(state=state, as_json=False)
+    out = capsys.readouterr().out
+    assert "install.sh" in out
+
+def test_remove_install_sh_runs_uninstall_script_and_purges_state(monkeypatch, tmp_path):
+    from unittest.mock import MagicMock
+
+    from InstallRelease import cli_interact
+    from InstallRelease.providers.git.github import GitHubInfo
+
+    state_file = tmp_path / "state.json"
+    rel = Release(
+        url="https://github.com/example/tool",
+        name="tool",
+        tag_name="v1.0.0",
+        prerelease=False,
+        published_at="2026-01-01T00:00:00Z",
+        assets=[],
+        install_method="install.sh",
+        package_type="install.sh",
+    )
+    key = irKey.build("https://github.com/example/tool", "tool")
+    state = {key: rel}
+
+    monkeypatch.setattr(cli_interact, "state_info", lambda: None)
+    monkeypatch.setattr(cli_interact.cache, "state", state)
+    monkeypatch.setattr(cli_interact.cache, "state_file", str(state_file))
+    monkeypatch.setattr(cli_interact.cache, "save", lambda: None)
+
+    def _fake_gh_init(self, repo_url, data=None, token=None):
+        self.repo_url = repo_url
+        self.owner = "example"
+        self.repo_name = "tool"
+        self.api = "https://api.github.com/repos/example/tool"
+        self.token = ""
+        self.schemas = data or {}
+        self.info = None
+
+    monkeypatch.setattr(GitHubInfo, "__init__", _fake_gh_init)
+
+    script_file = tmp_path / "uninstall.sh"
+    script_file.write_text("#!/usr/bin/env bash\nexit 0\n")
+
+    ran_cmds = []
+    monkeypatch.setattr(
+        "InstallRelease.providers.git.github._probe_raw_url",
+        lambda url: "https://raw.githubusercontent.com/example/tool/v1.0.0/uninstall.sh"
+        if url.endswith("/uninstall.sh")
+        else None,
+    )
+    monkeypatch.setattr(
+        "InstallRelease.helper.install.download",
+        lambda url, dest_dir: str(script_file),
+    )
+    monkeypatch.setattr(
+        cli_interact,
+        "sh",
+        lambda cmd, interactive=False: ran_cmds.append(cmd) or MagicMock(returncode=0),
+    )
+
+    cli_interact.remove("tool")
+
+    assert key not in state
+    assert any("uninstall.sh" in c for c in ran_cmds)

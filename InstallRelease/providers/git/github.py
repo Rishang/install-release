@@ -103,3 +103,36 @@ class GitHubInfo(RepoInfo):
             return []
 
         return self.response
+
+    def root_install_script_url(self, ref: str = "") -> str | None:
+        for candidate_ref in _candidate_refs(ref):
+            for script_path in _INSTALL_SCRIPT_PATHS:
+                raw_url = (
+                    f"https://raw.githubusercontent.com/{self.owner}/"
+                    f"{self.repo_name}/{candidate_ref}/{script_path}"
+                )
+                found = _probe_raw_url(raw_url)
+                if found:
+                    return found
+        return None
+
+
+_INSTALL_SCRIPT_PATHS = ("install.sh", "scripts/install.sh", "bin/install.sh")
+
+
+def _candidate_refs(ref: str) -> list[str]:
+    refs: list[str] = []
+    for r in (ref, "HEAD", "main", "master"):
+        if r and r not in refs:
+            refs.append(r)
+    return refs
+
+
+def _probe_raw_url(url: str) -> str | None:
+    try:
+        resp = requests.head(url, timeout=5, allow_redirects=True)
+        if resp.status_code == 200:
+            return url
+    except Exception:
+        pass
+    return None

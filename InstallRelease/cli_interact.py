@@ -299,7 +299,9 @@ def list_install(
             {
                 "name": irKey.parse(key).name,
                 "version": release.tag_name,
-                "type": release.package_type if release.is_package else "binary",
+                "type": "install.sh"
+                if release.install_method == "install.sh"
+                else (release.package_type if release.is_package else "binary"),
                 "hold": bool(release.hold_update),
                 "url": release.url,
                 "description": release.description or "",
@@ -315,7 +317,11 @@ def list_install(
         {
             "Name": r["name"],
             "Version": f"{dim}{r['version']}",
-            "Type": f"[cyan]{r['type']}" if r["type"] != "binary" else r["type"],
+            "Type": (
+                f"[magenta]{r['type']}"
+                if r["type"] == "install.sh"
+                else (f"[cyan]{r['type']}" if r["type"] != "binary" else r["type"])
+            ),
             "Hold": "[yellow]yes" if r["hold"] else "",
             # A real hyperlink, so clicking a truncated URL opens the full one.
             "Url": f"{dim}[link={r['url']}]{r['url']}[/link]" if r["url"] else "",
@@ -366,6 +372,77 @@ def get_info(name: str) -> None:
     exit(1)
 
 
+
+def _find_and_run_uninstall_sh(release, toolname: str) -> bool:
+    """Download and run uninstall.sh if available for an install.sh tool."""
+    if not release.url:
+        return True
+    import shlex
+    from tempfile import TemporaryDirectory
+
+    from InstallRelease.helper.install import download
+    from InstallRelease.providers.git.forgejo import ForgejoInfo
+    from InstallRelease.providers.git.github import (
+        GitHubInfo,
+        _candidate_refs,
+        _probe_raw_url,
+    )
+    from InstallRelease.providers.git.gitlab import GitlabInfo, SelfHostedGitlabInfo
+    from InstallRelease.providers.git.main import get_repo_info
+
+    uninstall_paths = ("uninstall.sh", "scripts/uninstall.sh", "bin/uninstall.sh")
+    repo = get_repo_info(release.url)
+    candidate_urls: list[str] = []
+    refs = _candidate_refs(release.tag_name or "")
+
+    if isinstance(repo, GitHubInfo):
+        for ref in refs:
+            for upath in uninstall_paths:
+                candidate_urls.append(
+                    f"https://raw.githubusercontent.com/{repo.owner}/{repo.repo_name}/{ref}/{upath}"
+                )
+    elif isinstance(repo, SelfHostedGitlabInfo):
+        for ref in refs:
+            for upath in uninstall_paths:
+                candidate_urls.append(
+                    f"https://{repo.host}/{repo.project_path}/-/raw/{ref}/{upath}"
+                )
+    elif isinstance(repo, GitlabInfo):
+        for ref in refs:
+            for upath in uninstall_paths:
+                candidate_urls.append(
+                    f"https://{repo.host}/{repo.project_path}/-/raw/{ref}/{upath}"
+                )
+    elif isinstance(repo, ForgejoInfo):
+        base_url = repo._resolve(repo.repo_url)[0]
+        for ref in refs:
+            for upath in uninstall_paths:
+                candidate_urls.append(
+                    f"{base_url}/{repo.owner}/{repo.repo_name}/raw/branch/{ref}/{upath}"
+                )
+
+    found_url = None
+    for u in candidate_urls:
+        found_url = _probe_raw_url(u)
+        if found_url:
+            break
+
+    if not found_url:
+        logger.debug(f"No uninstall.sh found for {toolname}; removing local state only")
+        return True
+
+    with TemporaryDirectory(prefix=f"un_{toolname}_") as tmp_dir:
+        script_path = download(found_url, tmp_dir)
+        os.chmod(script_path, 0o755)
+        out = sh(
+            f"cd {shlex.quote(tmp_dir)} && bash {shlex.quote(os.path.basename(script_path))}",
+            interactive=True,
+        )
+        if out.returncode != 0:
+            logger.error(f"uninstall.sh failed with exit code {out.returncode}")
+            return False
+    return True
+
 def remove(name: str) -> None:
     """Uninstall a tool by name — removes the binary/package and clears state."""
     state_info()
@@ -379,7 +456,10 @@ def remove(name: str) -> None:
             pop_key = key
             release = state[key]
 
-            if is_package(state, key):
+            if getattr(release, "install_method", None) == "install.sh":
+                if not _find_and_run_uninstall_sh(release, name):
+                    return
+            elif is_package(state, key):
                 if not release.package_type or release.package_type == "binary":
                     logger.warning(f"{name} was not installed as a package")
                 else:
