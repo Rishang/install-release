@@ -36,7 +36,7 @@ Homepage = "https://github.com/Rishang/install-release"
 Documentation = "https://github.com/Rishang/install-release"
 Repository = "https://github.com/Rishang/install-release"
 Issues = "https://github.com/Rishang/install-release/issues"
-Changelog = "https://github.com/Rishang/install-release/release"
+Changelog = "https://github.com/Rishang/install-release/releases"
 
 
 [dependency-groups]
