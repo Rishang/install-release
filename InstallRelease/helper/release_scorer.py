@@ -347,6 +347,26 @@ class ReleaseScorer:
         # When adjustments are disabled and the caller supplied extra words,
         # prefer an exact full-word match over the raw score winner.
         if self.disable_adjustments and self._extra_words_set:
+            # Cached words are the stem of a previously chosen asset; an exact
+            # stem match beats a superset such as "-sciter.deb".
+            wanted = self._extra_words_set - {"deb", "rpm", "appimage"}
+            exact = [
+                name
+                for name, _ in valid
+                if set(to_words(name.rsplit(".", 1)[0], ignore_words=["v", "unknown"]))
+                == wanted
+            ]
+            if exact:
+                # Same stem as both archive and package: keep the archive
+                # (package upgrades use --pkg, which filters archives out first).
+                return min(
+                    exact,
+                    key=lambda n: (
+                        not re.search(r"\.(zip|tgz|txz|gz|xz|bz2|zst|7z)$", n.lower()),
+                        self._asset_package_type(n.lower()) != self.package_family,
+                    ),
+                )
+
             for name, _ in valid:
                 release_words = set(to_words(name, ignore_words=["v", "unknown"]))
                 if self._extra_words_set.issubset(release_words):
@@ -365,7 +385,10 @@ class ReleaseScorer:
             List of (name, score) tuples sorted by score descending.
         """
         scored = [(name, self.score(name)) for name in release_names]
-        return sorted(scored, key=lambda x: x[1], reverse=True)
+        return sorted(
+            scored,
+            key=lambda x: (-x[1], len(to_words(x[0])), x[0]),
+        )
 
     def get_info(self) -> dict[str, Any]:
         """
