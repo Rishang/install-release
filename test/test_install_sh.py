@@ -2,7 +2,6 @@ from unittest.mock import MagicMock, patch
 
 from InstallRelease.cli_interact import list_install
 from InstallRelease.providers.git.github import GitHubInfo
-from InstallRelease.providers.git.main import _selectable_assets
 from InstallRelease.providers.git.schemas import (
     Release,
     ReleaseAssets,
@@ -20,46 +19,6 @@ def _make_release(assets: list[ReleaseAssets] | None = None) -> Release:
         published_at="2026-01-01T00:00:00Z",
         assets=assets or [],
     )
-
-
-def test_selectable_assets_prefers_release_asset_over_root_script():
-    rel = _make_release(
-        [
-            ReleaseAssets(
-                name="tool-linux.tar.gz",
-                browser_download_url="https://example.com/t.tar.gz",
-            ),
-            ReleaseAssets(
-                name="install.sh",
-                browser_download_url="https://example.com/asset/install.sh",
-            ),
-        ]
-    )
-    choices = _selectable_assets(
-        rel,
-        root_script_url="https://raw.githubusercontent.com/example/tool/v1.0.0/install.sh",
-    )
-    install_choices = [a for a in choices.values() if a.name == "install.sh"]
-    assert len(install_choices) == 1
-    assert (
-        install_choices[0].browser_download_url
-        == "https://example.com/asset/install.sh"
-    )
-
-
-def test_selectable_assets_falls_back_to_asset_script():
-    rel = _make_release(
-        [
-            ReleaseAssets(
-                name="install.sh",
-                browser_download_url="https://example.com/asset/install.sh",
-            ),
-        ]
-    )
-    choices = _selectable_assets(rel, root_script_url=None)
-    assert len(choices) == 1
-    assert choices[1].name == "install.sh"
-    assert choices[1].browser_download_url == "https://example.com/asset/install.sh"
 
 
 def test_github_finds_scripts_and_bin_paths():
@@ -152,7 +111,7 @@ def test_remove_install_sh_runs_uninstall_script_and_purges_state(
         ),
     )
     monkeypatch.setattr(
-        "InstallRelease.helper.install.download",
+        "InstallRelease.cli_interact.download",
         lambda url, dest_dir: str(script_file),
     )
     monkeypatch.setattr(
@@ -347,3 +306,45 @@ def test_remove_install_sh_lookup_error_prompts_and_keeps_state_on_no(
 
     cli_interact.remove("tool")
     assert key in state
+
+
+def _provider(assets, cached, find_script):
+    """A provider for release v2.0.0 with the network and installers faked."""
+    from InstallRelease.providers.git import main
+
+    with patch.object(GitHubInfo, "_req", return_value={"name": "tool"}):
+        repo = GitHubInfo("https://github.com/example/tool")
+    rel = _make_release([ReleaseAssets(name=n, browser_download_url=n) for n in assets])
+    rel.tag_name = "v2.0.0"
+    repo.release = lambda **_: [rel]
+    repo.find_script = find_script
+    provider = main.GitInteractProvider(repo)
+    provider.install = MagicMock(return_value=True)
+    provider.save_state = MagicMock()
+    return provider, patch.object(main, "load_state", return_value=cached)
+
+
+def _installed(provider):
+    return [c.args[0].name for c in provider.install.call_args_list]
+
+
+def test_script_is_used_when_release_also_has_a_binary():
+    old = _make_release()
+    old.install_method = "install.sh"
+    for cached, asset_file in ((old, ""), (None, "install.sh")):
+        provider, state = _provider(
+            ["tool-linux-x86_64.tar.gz"], cached, lambda *a, **k: "https://x/install.sh"
+        )
+        with state:
+            provider.get(asset_file=asset_file)
+        assert _installed(provider) == ["install.sh"]
+
+
+def test_script_tool_is_not_switched_to_binary_when_lookup_fails_or_is_missing():
+    old = _make_release()
+    old.install_method = "install.sh"
+    for find in (MagicMock(side_effect=RuntimeError("503")), lambda *a, **k: None):
+        provider, state = _provider(["tool-linux-x86_64.tar.gz"], old, find)
+        with state:
+            provider.get()
+        assert _installed(provider) == []
