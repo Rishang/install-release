@@ -22,28 +22,38 @@ def _make_release(assets: list[ReleaseAssets] | None = None) -> Release:
     )
 
 
-def test_selectable_assets_prefers_root_script_over_asset():
+def test_selectable_assets_prefers_release_asset_over_root_script():
     rel = _make_release(
         [
-            ReleaseAssets(name="tool-linux.tar.gz", browser_download_url="https://example.com/t.tar.gz"),
-            ReleaseAssets(name="install.sh", browser_download_url="https://example.com/asset/install.sh"),
+            ReleaseAssets(
+                name="tool-linux.tar.gz",
+                browser_download_url="https://example.com/t.tar.gz",
+            ),
+            ReleaseAssets(
+                name="install.sh",
+                browser_download_url="https://example.com/asset/install.sh",
+            ),
         ]
     )
     choices = _selectable_assets(
-        rel, root_script_url="https://raw.githubusercontent.com/example/tool/v1.0.0/install.sh"
+        rel,
+        root_script_url="https://raw.githubusercontent.com/example/tool/v1.0.0/install.sh",
     )
     install_choices = [a for a in choices.values() if a.name == "install.sh"]
     assert len(install_choices) == 1
     assert (
         install_choices[0].browser_download_url
-        == "https://raw.githubusercontent.com/example/tool/v1.0.0/install.sh"
+        == "https://example.com/asset/install.sh"
     )
 
 
 def test_selectable_assets_falls_back_to_asset_script():
     rel = _make_release(
         [
-            ReleaseAssets(name="install.sh", browser_download_url="https://example.com/asset/install.sh"),
+            ReleaseAssets(
+                name="install.sh",
+                browser_download_url="https://example.com/asset/install.sh",
+            ),
         ]
     )
     choices = _selectable_assets(rel, root_script_url=None)
@@ -60,14 +70,18 @@ def test_github_finds_scripts_and_bin_paths():
     ):
         repo = GitHubInfo("https://github.com/example/demo")
 
-    expected_url = "https://raw.githubusercontent.com/example/demo/v1.0.0/scripts/install.sh"
+    expected_url = (
+        "https://raw.githubusercontent.com/example/demo/v1.0.0/scripts/install.sh"
+    )
 
     def _fake_head(url, timeout=5, allow_redirects=True):
         resp = MagicMock()
         resp.status_code = 200 if url == expected_url else 404
         return resp
 
-    with patch("InstallRelease.providers.git.base.requests.head", side_effect=_fake_head):
+    with patch(
+        "InstallRelease.providers.git.base.requests.head", side_effect=_fake_head
+    ):
         assert repo.find_script("install.sh", "v1.0.0") == expected_url
 
 
@@ -87,7 +101,9 @@ def test_list_install_shows_install_sh_type(capsys):
     assert '"type": "install.sh"' in out
 
 
-def test_remove_install_sh_runs_uninstall_script_and_purges_state(monkeypatch, tmp_path):
+def test_remove_install_sh_runs_uninstall_script_and_purges_state(
+    monkeypatch, tmp_path
+):
     from unittest.mock import MagicMock
 
     from InstallRelease import cli_interact
@@ -150,6 +166,7 @@ def test_remove_install_sh_runs_uninstall_script_and_purges_state(monkeypatch, t
     assert key not in state
     assert any("uninstall.sh" in c for c in ran_cmds)
 
+
 def test_provider_raw_file_urls_and_forgejo_tag():
     from InstallRelease.providers.git.forgejo import ForgejoInfo
     from InstallRelease.providers.git.gitlab import GitlabInfo
@@ -168,7 +185,11 @@ def test_provider_raw_file_urls_and_forgejo_tag():
     with patch.object(
         GitlabInfo,
         "_req",
-        return_value={"name": "demo", "path_with_namespace": "example/demo", "description": ""},
+        return_value={
+            "name": "demo",
+            "path_with_namespace": "example/demo",
+            "description": "",
+        },
     ):
         gl = GitlabInfo("https://gitlab.com/example/demo")
         assert (
@@ -179,7 +200,12 @@ def test_provider_raw_file_urls_and_forgejo_tag():
     with patch.object(
         ForgejoInfo,
         "_req",
-        return_value={"name": "demo", "full_name": "example/demo", "description": "", "stars_count": 0},
+        return_value={
+            "name": "demo",
+            "full_name": "example/demo",
+            "description": "",
+            "stars_count": 0,
+        },
     ):
         fj = ForgejoInfo("https://codeberg.org/example/demo")
         assert (

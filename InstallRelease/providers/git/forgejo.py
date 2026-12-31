@@ -91,7 +91,6 @@ class ForgejoInfo(GitHubInfo):
         except requests.RequestException as e:
             self._handle_request_error(e)
 
-
     def raw_file_url(self, ref: str, path: str) -> str:
         base_url = self._resolve(self.repo_url)[0]
         return f"{base_url}/{self.owner}/{self.repo_name}/raw/tag/{ref}/{path}"
@@ -104,4 +103,3 @@ class SelfHostedForgejoInfo(ForgejoInfo):
         host, path = split_prefixed_url(repo_url, "forgejo@")
         owner, repo = path.split("/")[-2:]
         return f"https://{host}", owner, repo
-

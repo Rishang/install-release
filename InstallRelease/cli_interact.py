@@ -299,7 +299,9 @@ def list_install(
             {
                 "name": irKey.parse(key).name,
                 "version": release.tag_name,
-                "type": release.package_type if release.is_package else release.install_method or "binary",
+                "type": release.package_type
+                if release.is_package
+                else release.install_method or "binary",
                 "hold": bool(release.hold_update),
                 "url": release.url,
                 "description": release.description or "",
@@ -366,7 +368,6 @@ def get_info(name: str) -> None:
     exit(1)
 
 
-
 def _find_and_run_uninstall_sh(release, toolname: str) -> bool:
     """Download and run uninstall.sh if available for an install.sh tool."""
     if not release.url:
@@ -377,8 +378,15 @@ def _find_and_run_uninstall_sh(release, toolname: str) -> bool:
     from InstallRelease.helper.install import download
     from InstallRelease.providers.git.main import get_repo_info
 
-    repo = get_repo_info(release.url)
-    found_url = repo.find_script("uninstall.sh", release.tag_name or "")
+    try:
+        repo = get_repo_info(release.url)
+        found_url = repo.find_script(
+            "uninstall.sh", release.tag_name or "", strict=True
+        )
+    except Exception as exc:
+        logger.warning(f"Failed to check uninstall.sh for {toolname}: {exc}")
+        ans = input(f"Remove {toolname} from ir's list anyway? [y/N]: ").strip().lower()
+        return ans == "y"
     if not found_url:
         logger.warning(
             f"No uninstall.sh found for {toolname}. Removing it from ir's list only; its files are still installed."
@@ -392,7 +400,6 @@ def _find_and_run_uninstall_sh(release, toolname: str) -> bool:
             logger.error(f"uninstall.sh failed with exit code {out.returncode}")
             return False
     return True
-
 
 
 def remove(name: str) -> None:
@@ -467,7 +474,10 @@ def pull_state(url: str = "", override: bool = False) -> None:
 
     # Fetch remote state and parse into Release objects
     r: dict = requests_session.get(url=url).json()
-    data: dict[str, Release] = {k: Release(**r[k]) for k in r}
+    data: dict[str, Release] = {
+        k: Release(**{**r[k], "install_method": r[k].get("install_method", "binary")})
+        for k in r
+    }
     state: TypeState = cache.state
 
     # Filter to tools that need installing (new or version mismatch with override)

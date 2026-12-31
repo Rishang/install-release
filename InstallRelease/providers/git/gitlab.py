@@ -160,4 +160,3 @@ class SelfHostedGitlabInfo(GitlabInfo):
 
     def _resolve(self, repo_url: str) -> tuple[str, str]:
         return split_prefixed_url(repo_url, "gitlab@")
-

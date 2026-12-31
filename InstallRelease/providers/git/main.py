@@ -148,15 +148,15 @@ def _selectable_assets(
         if asset.name.lower() != "install.sh"
         and not any(asset.name.lower().endswith(ext) for ext in PENALTY_EXTENSIONS)
     ]
-    if root_script_url:
+    if asset_scripts:
+        selectable.append(asset_scripts[0])
+    elif root_script_url:
         selectable.append(
             ReleaseAssets(
                 name="install.sh",
                 browser_download_url=root_script_url,
             )
         )
-    elif asset_scripts:
-        selectable.append(asset_scripts[0])
     return dict(enumerate(selectable, 1))
 
 
@@ -221,7 +221,7 @@ class GitInteractProvider(InteractProvider):
         pre_release = pre_release or pre_release_enabled()
         self._releases = self.repo.release(tag_name=version, pre_release=pre_release)
         ref = version or (self._releases[0].tag_name if self._releases else "")
-        self._root_install_script_url = self.repo.find_script("install.sh", ref)
+        self._pending_script_ref = ref
         return self._releases
 
     def _filter_assets_for_pkg_mode(self, candidates: list[Release]) -> None:
@@ -310,6 +310,14 @@ class GitInteractProvider(InteractProvider):
                 known_names=known_names,
             )
 
+        ref = self._selected_release.tag_name or getattr(
+            self, "_pending_script_ref", ""
+        )
+        script_url = self._root_install_script_url or self.repo.find_script(
+            "install.sh", ref
+        )
+        if script_url:
+            return ReleaseAssets(name="install.sh", browser_download_url=script_url)
         logger.error("No suitable release assets found")
         repo_name = self.repo.repo_url.rstrip("/").rsplit("/", 1)[-1]
         pprint(
@@ -329,7 +337,9 @@ class GitInteractProvider(InteractProvider):
             f"\n[magenta]🔮 Language : {info.language or 'N/A'}"
             f"\n[yellow]🔥 Title    : {info.description}"
         )
-        _show_release_assets(release, toolname, root_script_url=self._root_install_script_url)
+        _show_release_assets(
+            release, toolname, root_script_url=self._root_install_script_url
+        )
         show_table(
             data=[
                 {
@@ -457,7 +467,11 @@ class GitInteractProvider(InteractProvider):
             if decision != "y":
                 if self._selected_release is None:
                     return
-                selected = _select_asset_by_id(self._selected_release, decision, root_script_url=self._root_install_script_url)
+                selected = _select_asset_by_id(
+                    self._selected_release,
+                    decision,
+                    root_script_url=self._root_install_script_url,
+                )
                 if selected is None:
                     return
                 asset = selected

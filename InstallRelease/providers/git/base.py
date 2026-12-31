@@ -72,10 +72,6 @@ class RepoInfo(Provider):
     def repository(self) -> dict[str, Any]:
         return self._req(self.api)
 
-    def root_install_script_url(self, ref: str = "") -> str | None:
-        """Return a raw download URL for root install.sh if present, else None."""
-        return None
-
     def raw_file_url(self, ref: str, path: str) -> str:
         raise NotImplementedError
 
@@ -90,7 +86,7 @@ class RepoInfo(Provider):
                 if strict:
                     raise RuntimeError(f"Failed to probe {url}: {exc}") from exc
                 continue
-            if resp.status_code == 200:
+            if resp.status_code == 200 and "/users/sign_in" not in (resp.url or ""):
                 return url
         return None
 
