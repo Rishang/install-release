@@ -212,3 +212,138 @@ def test_provider_raw_file_urls_and_forgejo_tag():
             fj.raw_file_url("v1.0.0", "install.sh")
             == "https://codeberg.org/example/demo/raw/tag/v1.0.0/install.sh"
         )
+
+
+def test_select_assetless_release_falls_back_to_install_sh():
+    from InstallRelease.providers.git.main import GitInteractProvider
+
+    with patch.object(
+        GitHubInfo,
+        "_req",
+        return_value={"name": "demo", "full_name": "example/demo", "description": ""},
+    ):
+        repo = GitHubInfo("https://github.com/example/demo")
+
+    provider = GitInteractProvider(repo)
+    provider._pending_script_ref = "v1.0.0"
+    monkeypatch_url = "https://raw.githubusercontent.com/example/demo/v1.0.0/install.sh"
+    with patch.object(repo, "find_script", return_value=monkeypatch_url):
+        rel = _make_release(assets=[])
+        chosen = provider.select([rel], known_names=set())
+
+    assert chosen is not None
+    assert chosen.name == "install.sh"
+    assert chosen.browser_download_url == monkeypatch_url
+
+
+def test_install_runs_install_sh_and_marks_state(tmp_path):
+    from InstallRelease.providers.git.main import GitInteractProvider
+
+    with patch.object(
+        GitHubInfo,
+        "_req",
+        return_value={"name": "demo", "full_name": "example/demo", "description": ""},
+    ):
+        repo = GitHubInfo("https://github.com/example/demo")
+
+    provider = GitInteractProvider(repo)
+    rel = _make_release(assets=[])
+    provider._selected_release = rel
+    script_file = tmp_path / "install.sh"
+    script_file.write_text("#!/usr/bin/env bash\nexit 0\n")
+    candidate = ReleaseAssets(
+        name="install.sh",
+        browser_download_url="https://example.com/install.sh",
+    )
+    ran = []
+    with (
+        patch(
+            "InstallRelease.providers.git.main.download", return_value=str(script_file)
+        ),
+        patch(
+            "InstallRelease.providers.git.main.sh",
+            side_effect=lambda cmd, interactive=False: (
+                ran.append(cmd) or MagicMock(returncode=0)
+            ),
+        ),
+    ):
+        ok = provider.install(
+            candidate, toolname="demo", temp_dir=str(tmp_path), local=True
+        )
+
+    assert ok is True
+    assert rel.install_method == "install.sh"
+    assert any("install.sh" in c for c in ran)
+
+
+def test_find_script_strict_raises_on_503_and_timeout():
+    with patch.object(
+        GitHubInfo,
+        "_req",
+        return_value={"name": "demo", "full_name": "example/demo", "description": ""},
+    ):
+        repo = GitHubInfo("https://github.com/example/demo")
+
+    resp_503 = MagicMock()
+    resp_503.status_code = 503
+    resp_503.url = "https://raw.githubusercontent.com/example/demo/v1.0.0/install.sh"
+    with patch(
+        "InstallRelease.providers.git.base.requests.head", return_value=resp_503
+    ):
+        import pytest
+
+        with pytest.raises(RuntimeError):
+            repo.find_script("install.sh", "v1.0.0", strict=True)
+
+    with patch(
+        "InstallRelease.providers.git.base.requests.head",
+        side_effect=TimeoutError("timed out"),
+    ):
+        with pytest.raises(RuntimeError):
+            repo.find_script("install.sh", "v1.0.0", strict=True)
+
+
+def test_remove_install_sh_lookup_error_prompts_and_keeps_state_on_no(
+    monkeypatch, tmp_path
+):
+    from InstallRelease import cli_interact
+
+    state_file = tmp_path / "state.json"
+    rel = Release(
+        url="https://github.com/example/tool",
+        name="tool",
+        tag_name="v1.0.0",
+        prerelease=False,
+        published_at="2026-01-01T00:00:00Z",
+        assets=[],
+        install_method="install.sh",
+    )
+    key = irKey.build("https://github.com/example/tool", "tool")
+    state = {key: rel}
+
+    monkeypatch.setattr(cli_interact, "state_info", lambda: None)
+    monkeypatch.setattr(cli_interact.cache, "state", state)
+    monkeypatch.setattr(cli_interact.cache, "state_file", str(state_file))
+    monkeypatch.setattr(cli_interact.cache, "save", lambda: None)
+
+    def _fake_gh_init(self, repo_url, data=None, token=None):
+        self.repo_url = repo_url
+        self.owner = "example"
+        self.repo_name = "tool"
+        self.api = "https://api.github.com/repos/example/tool"
+        self.token = ""
+        self.schemas = data or {}
+        self.info = None
+
+    monkeypatch.setattr(GitHubInfo, "__init__", _fake_gh_init)
+    monkeypatch.setattr(
+        GitHubInfo,
+        "find_script",
+        lambda self, name, tag, strict=False: (_ for _ in ()).throw(
+            RuntimeError("503 Service Unavailable")
+        ),
+    )
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "n")
+
+    cli_interact.remove("tool")
+    assert key in state

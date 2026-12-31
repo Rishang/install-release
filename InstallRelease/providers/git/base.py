@@ -88,6 +88,10 @@ class RepoInfo(Provider):
                 continue
             if resp.status_code == 200 and "/users/sign_in" not in (resp.url or ""):
                 return url
+            if strict and resp.status_code != 404:
+                raise RuntimeError(
+                    f"Unexpected status {resp.status_code} probing {url}"
+                )
         return None
 
 
