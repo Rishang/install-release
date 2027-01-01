@@ -72,6 +72,30 @@ class RepoInfo(Provider):
     def repository(self) -> dict[str, Any]:
         return self._req(self.api)
 
+    def raw_file_url(self, ref: str, path: str) -> str:
+        raise NotImplementedError
+
+    def find_script(self, name: str, tag: str, strict: bool = False) -> str | None:
+        if not tag:
+            return None
+        for rel_path in (name, f"scripts/{name}", f"bin/{name}"):
+            url = self.raw_file_url(tag, rel_path)
+            try:
+                resp = requests.head(url, timeout=5, allow_redirects=True)
+            except Exception as exc:
+                if strict:
+                    raise RuntimeError(f"Failed to probe {url}: {exc}") from exc
+                continue
+            if resp.status_code == 200 and (resp.url or "").split("?")[0].endswith(
+                f"/{name}"
+            ):
+                return url
+            if strict and resp.status_code != 404:
+                raise RuntimeError(
+                    f"Unexpected status {resp.status_code} probing {url}"
+                )
+        return None
+
 
 # ── Release selection ───────────────────────────────────────────────────
 

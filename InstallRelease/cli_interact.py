@@ -1,7 +1,9 @@
 import json
 import os
 import re
+import shlex
 import threading
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 from rich.console import Console
@@ -13,6 +15,7 @@ from InstallRelease.config import (  # noqa: F401
     dest,
     pre_release_enabled,
 )
+from InstallRelease.helper.install import download
 from InstallRelease.pkgs.main import PackageInstaller
 from InstallRelease.providers.base import PROVIDER_STATE_KEY_PREFIXES, InteractProvider
 from InstallRelease.providers.docker.main import (
@@ -305,7 +308,9 @@ def list_install(
             {
                 "name": irKey.parse(key).name,
                 "version": release.tag_name,
-                "type": release.package_type if release.is_package else "binary",
+                "type": release.package_type
+                if release.is_package
+                else release.install_method or "binary",
                 "hold": bool(release.hold_update),
                 "url": release.url,
                 "description": release.description or "",
@@ -372,6 +377,30 @@ def get_info(name: str) -> None:
     exit(1)
 
 
+def _find_and_run_uninstall_sh(release: Release, toolname: str) -> bool:
+    """Run the project's uninstall.sh. Returns False to keep the tool in state."""
+    try:
+        url = get_repo_info(release.url).find_script(
+            "uninstall.sh", release.tag_name, strict=True
+        )
+        if not url:
+            logger.warning(
+                f"No uninstall.sh found for {toolname}. Removing it from ir's list "
+                "only; its files are still installed."
+            )
+            return True
+        with TemporaryDirectory(prefix=f"un_{toolname}_") as tmp_dir:
+            script_path = download(url, tmp_dir)
+            code = sh(f"bash {shlex.quote(script_path)}", interactive=True).returncode
+        if code == 0:
+            return True
+        logger.error(f"uninstall.sh failed with exit code {code}")
+    except (Exception, SystemExit) as exc:  # get_repo_info exits if the repo is gone
+        logger.error(f"Could not run uninstall.sh for {toolname}: {exc}")
+    pprint(f"Remove {toolname} from ir's list anyway? (y/N):", end=" ")
+    return input().strip().lower() in ("y", "yes")
+
+
 def remove(name: str) -> None:
     """Uninstall a tool by name — removes the binary/package and clears state."""
     state_info()
@@ -385,7 +414,10 @@ def remove(name: str) -> None:
             pop_key = key
             release = state[key]
 
-            if is_package(state, key):
+            if release.install_method == "install.sh":
+                if not _find_and_run_uninstall_sh(release, name):
+                    return
+            elif is_package(state, key):
                 if not release.package_type or release.package_type == "binary":
                     logger.warning(f"{name} was not installed as a package")
                 else:
@@ -472,4 +504,11 @@ def pull_state(url: str = "", override: bool = False) -> None:
 
     for key in temp:
         i = irKey.parse(key)
-        get(i.url, version=temp[key].tag_name, prompt=False, name=i.name)
+        script = "install.sh" if temp[key].install_method == "install.sh" else ""
+        get(
+            i.url,
+            version=temp[key].tag_name,
+            asset_file=script,
+            prompt=False,
+            name=i.name,
+        )

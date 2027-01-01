@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import platform
+import shlex
 import sys
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -36,6 +37,7 @@ from InstallRelease.utils import (
     logger,
     mkdir,
     pprint,
+    sh,
     show_table,
     to_words,
 )
@@ -202,6 +204,20 @@ class GitInteractProvider(InteractProvider):
         self._releases = self.repo.release(tag_name=version, pre_release=pre_release)
         return self._releases
 
+    def _script_asset(
+        self, release: Release, strict: bool = False
+    ) -> ReleaseAssets | None:
+        """Return the release's install.sh, adding the repo's copy if it ships none."""
+        for asset in release.assets:
+            if asset.name == "install.sh":
+                return asset
+        url = self.repo.find_script("install.sh", release.tag_name, strict=strict)
+        if not url:
+            return None
+        script = ReleaseAssets(name="install.sh", browser_download_url=url)
+        release.assets.append(script)
+        return script
+
     def _filter_assets_for_pkg_mode(self, candidates: list[Release]) -> None:
         """Narrow each release's assets to the target package type (or AppImage fallback)."""
         for release in candidates:
@@ -281,8 +297,14 @@ class GitInteractProvider(InteractProvider):
                 extra_words=extra_words,
                 disable_adjustments=disable_adjustments,
                 known_names=known_names,
+                installed=hints.get("installed", False),
             )
 
+        # Only offer the script on a first install: an upgrade must not switch to it.
+        if not self.package_mode and not hints.get("installed"):
+            script = self._script_asset(candidates[0])
+            if script:
+                return script
         logger.error("No suitable release assets found")
         repo_name = self.repo.repo_url.rstrip("/").rsplit("/", 1)[-1]
         pprint(
@@ -325,6 +347,16 @@ class GitInteractProvider(InteractProvider):
         release = self._selected_release
         if release is None:
             return False
+
+        if candidate.name == "install.sh":
+            script_path = download(candidate.browser_download_url, temp_dir)
+            out = sh(f"bash {shlex.quote(script_path)}", interactive=True)
+            if out.returncode != 0:
+                logger.error(f"install.sh failed with exit code {out.returncode}")
+                return False
+            release.assets = [candidate]
+            release.install_method = "install.sh"
+            return True
 
         asset_pkg = detect_package_type_from_asset_name(candidate.name)
         effective_pkg = asset_pkg or (self.package_type if self.package_mode else None)
@@ -395,23 +427,42 @@ class GitInteractProvider(InteractProvider):
         known_names: set[str] = set()
         if not is_none(asset_file):
             known_names.add(asset_file)
-        if cached and cached.assets:
+        by_script = bool(cached and cached.install_method == "install.sh")
+        if cached and cached.assets and not by_script:
             known_names.add(cached.assets[0].name)
 
         _show_pkg_hint(releases, self.package_mode, self.repo.repo_url)
 
         # Step 2: pick best asset
-        asset = self.select(
-            releases,
-            extra_words=extra_words,
-            disable_adjustments=disable_adjustments,
-            known_names=known_names,
-        )
+        asset: ReleaseAssets | None
+        if asset_file == "install.sh" or (
+            by_script and is_none(asset_file) and not self.package_mode
+        ):
+            # Asked for, or installed by, the script: never fall back to a binary.
+            self._selected_release = releases[0]
+            try:
+                asset = self._script_asset(releases[0], strict=True)
+            except RuntimeError as exc:
+                logger.error(f"Could not check install.sh for {toolname}: {exc}")
+                return
+            if asset is None:
+                logger.error(f"{releases[0].tag_name} has no install.sh for {toolname}")
+                return
+        else:
+            asset = self.select(
+                releases,
+                extra_words=extra_words,
+                disable_adjustments=disable_adjustments,
+                known_names=known_names,
+                installed=cached is not None,
+            )
         if asset is None:
             return
 
         # Step 3: confirm with user
         if prompt:
+            if self._selected_release and not self.package_mode:
+                self._script_asset(self._selected_release)  # offer it in the list
             decision = self.prompt(toolname, asset)
             if decision == "n":
                 return
