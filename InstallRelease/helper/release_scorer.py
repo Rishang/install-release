@@ -46,8 +46,8 @@ PENALTY_EXTENSIONS = {
     ".exe",
 }
 
-# Assets that can never run in Termux. Its Linux fallback would otherwise let
-# e.g. darwin_arm64 win on the arch match alone.
+# Skip list: files that can't run as a command in Termux. Without it, an .apk
+# would win on the "android" match, and darwin_arm64 on the arch match.
 _ANDROID_UNUSABLE = re.compile(
     r"darwin|macos|windows|(?<![a-z])(mac|osx|win)(?![a-z])"
     r"|\.(apk|aab|dmg|exe|msi)$"
