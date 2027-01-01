@@ -51,7 +51,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Install Task
-        uses: arduino/setup-task@v2
+        uses: arduino/setup-task@v3
         with:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -88,7 +88,7 @@ jobs:
         run: cp ./dist/${{ matrix.executable }} ./dist/${{ matrix.legacy_name }}
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: install-release-${{ matrix.os }}
           path: dist/${{ matrix.executable }}
@@ -104,7 +104,7 @@ jobs:
 
       - name: Upload GitHub Release Assets
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.upload_to_release || steps.latest_release.outputs.tag || github.ref_name }}
           files: |
