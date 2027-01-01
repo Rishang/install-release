@@ -349,7 +349,9 @@ def test_script_tool_is_not_switched_to_binary_when_lookup_fails_or_is_missing()
         assert _installed(provider) == []
 
 
-def test_upgrade_binary_tool_does_not_fall_back_to_install_sh():
+def test_upgrade_binary_tool_does_not_fall_back_to_install_sh(monkeypatch):
+    from InstallRelease.providers.git import main
+
     cached = _make_release(
         [
             ReleaseAssets(
@@ -359,13 +361,13 @@ def test_upgrade_binary_tool_does_not_fall_back_to_install_sh():
         ]
     )
     cached.install_method = "binary"
-    provider, state = _provider(
+    provider, _ = _provider(
         [],
-        cached,
+        None,
         lambda *a, **k: (
             "https://raw.githubusercontent.com/example/tool/v2.0.0/install.sh"
         ),
     )
-    with state:
-        provider.get()
+    monkeypatch.setattr(main, "load_state", lambda _key=None: cached)
+    provider.get(name="tool")
     assert _installed(provider) == []
