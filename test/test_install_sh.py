@@ -184,7 +184,6 @@ def test_select_assetless_release_falls_back_to_install_sh():
         repo = GitHubInfo("https://github.com/example/demo")
 
     provider = GitInteractProvider(repo)
-    provider._pending_script_ref = "v1.0.0"
     monkeypatch_url = "https://raw.githubusercontent.com/example/demo/v1.0.0/install.sh"
     with patch.object(repo, "find_script", return_value=monkeypatch_url):
         rel = _make_release(assets=[])
@@ -348,3 +347,25 @@ def test_script_tool_is_not_switched_to_binary_when_lookup_fails_or_is_missing()
         with state:
             provider.get()
         assert _installed(provider) == []
+
+
+def test_upgrade_binary_tool_does_not_fall_back_to_install_sh():
+    cached = _make_release(
+        [
+            ReleaseAssets(
+                name="tool-linux-x86_64.tar.gz",
+                browser_download_url="https://example.com/tool.tar.gz",
+            )
+        ]
+    )
+    cached.install_method = "binary"
+    provider, state = _provider(
+        [],
+        cached,
+        lambda *a, **k: (
+            "https://raw.githubusercontent.com/example/tool/v2.0.0/install.sh"
+        ),
+    )
+    with state:
+        provider.get()
+    assert _installed(provider) == []

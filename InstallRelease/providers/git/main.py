@@ -299,9 +299,11 @@ class GitInteractProvider(InteractProvider):
                 known_names=known_names,
             )
 
-        script = self._script_asset(candidates[0])
-        if script:
-            return script
+        # Only offer the script on a first install: an upgrade must not switch to it.
+        if not self.package_mode and not hints.get("installed"):
+            script = self._script_asset(candidates[0])
+            if script:
+                return script
         logger.error("No suitable release assets found")
         repo_name = self.repo.repo_url.rstrip("/").rsplit("/", 1)[-1]
         pprint(

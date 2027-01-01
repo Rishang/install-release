@@ -86,7 +86,9 @@ class RepoInfo(Provider):
                 if strict:
                     raise RuntimeError(f"Failed to probe {url}: {exc}") from exc
                 continue
-            if resp.status_code == 200 and "/users/sign_in" not in (resp.url or ""):
+            if resp.status_code == 200 and (resp.url or "").split("?")[0].endswith(
+                f"/{name}"
+            ):
                 return url
             if strict and resp.status_code != 404:
                 raise RuntimeError(

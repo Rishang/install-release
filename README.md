@@ -650,4 +650,4 @@ WARNING  Config format changed: 'gitlab_token' is now a per-host map; migrated y
 
 Select `install.sh` during `ir get` to install or upgrade script-based tools. `ir rm` runs `uninstall.sh` only if the repository ships one; otherwise it warns and removes only `ir` state.
 
-Use `-f install.sh` to force installing via a repository's `install.sh` script.
+Use `-f install.sh` to force installing via a repository's `install.sh` script. The script decides which version it installs. Many always install the latest, even when you pass `-t`.
