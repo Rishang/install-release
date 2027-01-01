@@ -2,6 +2,7 @@ import platform
 
 _OS_MAP = {
     "linux": "linux",
+    "android": "linux",  # aqua has no android entries; Termux runs static Linux builds
     "darwin": "darwin",
     "windows": "windows",
 }

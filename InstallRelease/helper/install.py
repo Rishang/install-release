@@ -37,7 +37,7 @@ def extract_url(url: str, at: str) -> bool:
 def _install_binary(source: str, dest: str, name: str = "", local: bool = True) -> bool:
     """Install a single binary from *source* to *dest*."""
     system = platform.system().lower()
-    if system not in ("linux", "darwin"):
+    if system not in ("linux", "darwin", "android"):
         logger.error(f"Unsupported platform: {system}")
         return False
 

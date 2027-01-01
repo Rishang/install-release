@@ -24,6 +24,9 @@ _PATHS = {
     },
 }
 
+# Termux: Python 3.13+ reports "Android"
+_PATHS["android"] = _PATHS["linux"]
+
 state_path = {k: v["state"] for k, v in _PATHS.items()}
 config_path = {k: v["config"] for k, v in _PATHS.items()}
 bin_path = {k: v["bin"] for k, v in _PATHS.items()}

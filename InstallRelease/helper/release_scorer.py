@@ -46,6 +46,13 @@ PENALTY_EXTENSIONS = {
     ".exe",
 }
 
+# Assets that can never run in Termux. Its Linux fallback would otherwise let
+# e.g. darwin_arm64 win on the arch match alone.
+_ANDROID_UNUSABLE = re.compile(
+    r"darwin|macos|windows|(?<![a-z])(mac|osx|win)(?![a-z])"
+    r"|\.(apk|aab|dmg|exe|msi)$"
+)
+
 
 def detect_package_family(system_name: str) -> str | None:
     """Detect native Linux package family (deb/rpm) from os-release."""
@@ -111,6 +118,9 @@ class ReleaseScorer:
 
     def _detect_glibc(self) -> bool:
         """Detect if system uses glibc."""
+        # Android uses bionic, but Termux's ldd prints "GNU coreutils".
+        if self.platform == "android":
+            return False
         try:
             result = subprocess.run(
                 ["ldd", "--version"], capture_output=True, text=True, timeout=2
@@ -125,6 +135,9 @@ class ReleaseScorer:
 
         # 1. Operating system (highest priority).
         self._plain_patterns[self.platform] = 5.0
+        if self.platform == "android":
+            # Few projects ship Android builds; static Linux ones often work.
+            self._plain_patterns["linux"] = 4.0
 
         # 2. Architecture aliases.
         for _canonical, aliases in PLATFORM_ARCH_ALIASES.items():
@@ -310,6 +323,11 @@ class ReleaseScorer:
         Returns:
             Best matching release name or None.
         """
+        if self.platform == "android":
+            release_names = [
+                n for n in release_names if not _ANDROID_UNUSABLE.search(n.lower())
+            ]
+
         if not release_names:
             return None
 
