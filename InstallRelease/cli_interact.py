@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 from typing import NamedTuple
 
@@ -91,9 +92,9 @@ def get(
         provider = GitInteractProvider(get_repo_info(url), package_mode=pkg)
     else:
         if url.startswith("https://gitlab.com/"):
-            # GitLab project namespaces can contain subgroups. Strip only the
-            # optional project-page suffix, not namespace components.
-            url = url.split("/-/", 1)[0].rstrip("/")
+            # Keep the full path (subgroups), drop page suffixes like /-/releases,
+            # query strings and fragments.
+            url = re.split(r"/-/|[?#]", url)[0]
         else:
             url = "/".join(url.split("/")[:5])
         provider = GitInteractProvider(get_repo_info(url), package_mode=pkg)

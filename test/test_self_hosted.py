@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-from urllib.parse import quote
-
 import pytest
-from typer.testing import CliRunner
 
-from InstallRelease import cli
+from InstallRelease import cli_interact
 from InstallRelease.providers.base import Provider
 from InstallRelease.providers.git import forgejo, gitlab
 from InstallRelease.providers.git.base import (
@@ -85,61 +82,20 @@ def test_gitlab_api_base(monkeypatch, cls, url, api):
     assert repo.repo_url == url
 
 
+@pytest.mark.parametrize("path", ["o/tool", "g/sub/tool"])
 @pytest.mark.parametrize(
-    ("path", "page_suffix"),
-    [
-        ("o/tool", ""),
-        ("o/tool", "/-/releases"),
-        ("g/sub/tool", ""),
-        ("g/sub/tool", "/-/releases"),
-    ],
+    "suffix",
+    ["", "/", "/-/releases", "?ref=x", "/?ref=x", "#readme", "/-/releases?ref=x"],
 )
-def test_gitlab_get_preserves_project_namespace(monkeypatch, path, page_suffix):
-    repo_url = f"https://gitlab.com/{path}"
-    api = f"https://gitlab.com/api/v4/projects/{quote(path, safe='')}"
-    asset_name = "tool-linux-amd64"
-    asset_url = f"{repo_url}/-/releases/v1/downloads/{asset_name}"
-    requested = []
-    installed = []
-    saved = []
-
-    def fake_req(self, url):
-        requested.append(url)
-        if url == api:
-            return {
-                "name": "tool",
-                "path_with_namespace": path,
-                "web_url": repo_url,
-            }
-        if url == api + "/releases":
-            return [
-                {
-                    "tag_name": "v1",
-                    "created_at": "2026-01-01T00:00:00Z",
-                    "assets": {
-                        "links": [{"name": asset_name, "direct_asset_url": asset_url}]
-                    },
-                }
-            ]
-        raise AssertionError(f"Unexpected project API: {url}")
-
-    def fake_install(self, candidate, toolname, temp_dir, local):
-        installed.append((candidate.browser_download_url, toolname))
-        return True
-
-    monkeypatch.setattr(gitlab.GitlabInfo, "_req", fake_req)
-    monkeypatch.setattr(GitInteractProvider, "install", fake_install)
+def test_gitlab_get_preserves_project_namespace(monkeypatch, path, suffix):
+    repos = []
+    monkeypatch.setattr(gitlab.GitlabInfo, "_req", _fake_req({}))
     monkeypatch.setattr(
-        GitInteractProvider,
-        "save_state",
-        lambda self, key, release: saved.append((key, release.url)),
+        GitInteractProvider, "get", lambda self, **kw: repos.append(self.repo)
     )
-    result = CliRunner().invoke(cli.app, ["get", repo_url + page_suffix, "-y"])
-
-    assert result.exit_code == 0, result.output
-    assert requested == [api, api + "/releases"]
-    assert installed == [(asset_url, "tool")]
-    assert saved == [(f"{repo_url}#tool", repo_url)]
+    cli_interact.get(f"https://gitlab.com/{path}{suffix}")
+    assert repos[0].repo_url == f"https://gitlab.com/{path}"
+    assert repos[0].project_path == path
 
 
 def test_gitlab_self_hosted_asset_fallback_uses_host(monkeypatch):
