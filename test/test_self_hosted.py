@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import pytest
 
+from InstallRelease import cli_interact
 from InstallRelease.providers.base import Provider
 from InstallRelease.providers.git import forgejo, gitlab
 from InstallRelease.providers.git.base import (
     UnsupportedRepositoryError,
     split_prefixed_url,
 )
-from InstallRelease.providers.git.main import _PROVIDER_CLASSES, host_token
+from InstallRelease.providers.git.main import (
+    _PROVIDER_CLASSES,
+    GitInteractProvider,
+    host_token,
+)
 from InstallRelease.schemas import ToolConfig
 
 
@@ -60,6 +65,11 @@ def _fake_req(captured):
             "https://gitlab.com/o/r",
             "https://gitlab.com/api/v4/projects/o%2Fr",
         ),
+        (
+            gitlab.GitlabInfo,
+            "https://gitlab.com/g/sub/tool",
+            "https://gitlab.com/api/v4/projects/g%2Fsub%2Ftool",
+        ),
     ],
 )
 def test_gitlab_api_base(monkeypatch, cls, url, api):
@@ -70,6 +80,22 @@ def test_gitlab_api_base(monkeypatch, cls, url, api):
     assert captured["url"] == api
     # the prefixed form must round-trip, upgrade re-resolves the provider from it
     assert repo.repo_url == url
+
+
+@pytest.mark.parametrize("path", ["o/tool", "g/sub/tool"])
+@pytest.mark.parametrize(
+    "suffix",
+    ["", "/", "/-/releases", "?ref=x", "/?ref=x", "#readme", "/-/releases?ref=x"],
+)
+def test_gitlab_get_preserves_project_namespace(monkeypatch, path, suffix):
+    repos = []
+    monkeypatch.setattr(gitlab.GitlabInfo, "_req", _fake_req({}))
+    monkeypatch.setattr(
+        GitInteractProvider, "get", lambda self, **kw: repos.append(self.repo)
+    )
+    cli_interact.get(f"https://gitlab.com/{path}{suffix}")
+    assert repos[0].repo_url == f"https://gitlab.com/{path}"
+    assert repos[0].project_path == path
 
 
 def test_gitlab_self_hosted_asset_fallback_uses_host(monkeypatch):
