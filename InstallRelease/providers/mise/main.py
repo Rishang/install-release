@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -25,6 +26,11 @@ from InstallRelease.utils import ask_yes, logger, mkdir, pprint, show_table
 
 _GITHUB_API = "https://api.github.com"
 
+# Tags carry no prerelease flag, so go by name: 2.45.0-credsd-preview, 1.0rc1
+_PRE_RELEASE_TAG = re.compile(
+    r"(?<![a-z])(alpha|beta|preview|pre|rc|dev|nightly|canary)(?![a-z])", re.I
+)
+
 
 def _get_github_versions(
     owner: str,
@@ -37,7 +43,8 @@ def _get_github_versions(
     """Return version tags from GitHub (newest first).
 
     Uses the tags API when ``use_tags`` is True, otherwise the releases API
-    (which filters out drafts and optionally pre-releases).
+    (which filters out drafts). Pre-releases are dropped unless ``pre_release``;
+    if every tag looks like one, all tags are returned.
     """
     headers = {"Accept": "application/vnd.github+json"}
     if token:
@@ -51,7 +58,10 @@ def _get_github_versions(
         )
         resp.raise_for_status()
         if use_tags:
-            return [t["name"] for t in resp.json()]
+            tags = [t["name"] for t in resp.json()]
+            if pre_release:
+                return tags
+            return [t for t in tags if not _PRE_RELEASE_TAG.search(t)] or tags
         return [
             r["tag_name"]
             for r in resp.json()

@@ -1,11 +1,16 @@
 import logging
 from datetime import datetime, timezone
 
+import pytest
+
 from InstallRelease import cli_interact
 from InstallRelease.providers.git.base import RepoInfo, get_release
 from InstallRelease.providers.git.main import GitInteractProvider
 from InstallRelease.providers.git.schemas import Release, ReleaseAssets
-from InstallRelease.providers.mise.main import MiseInteractProvider
+from InstallRelease.providers.mise.main import (
+    MiseInteractProvider,
+    _get_github_versions,
+)
 
 
 def _make_asset(name: str = "tool-linux-x86_64.tar.gz") -> ReleaseAssets:
@@ -137,3 +142,36 @@ def test_mise_upgrade_passes_pre_release_config(monkeypatch):
     cli_interact.upgrade(skip_prompt=True)
 
     assert captured == [True]
+
+
+@pytest.mark.parametrize(
+    "tags, pre_release, expected",
+    [
+        (["2.45.0-credsd-preview", "2.44.11"], False, ["2.44.11"]),
+        (
+            ["2.45.0-credsd-preview", "2.44.11"],
+            True,
+            ["2.45.0-credsd-preview", "2.44.11"],
+        ),
+        (["v2.0rc1", "v2.0.0-beta.1", "v1.9"], False, ["v1.9"]),
+        # words that merely contain a marker are not pre-releases
+        (["device-1.0", "prebuilt-1.0"], False, ["device-1.0", "prebuilt-1.0"]),
+        # nothing stable: still offer the newest
+        (["v0.2-alpha", "v0.1-alpha"], False, ["v0.2-alpha", "v0.1-alpha"]),
+    ],
+)
+def test_mise_tags_skip_prereleases(monkeypatch, tags, pre_release, expected):
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"name": t} for t in tags]
+
+    monkeypatch.setattr(
+        "InstallRelease.providers.mise.main.requests.get", lambda *a, **k: Resp()
+    )
+    assert (
+        _get_github_versions("o", "r", use_tags=True, pre_release=pre_release)
+        == expected
+    )
