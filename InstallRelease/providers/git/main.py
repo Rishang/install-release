@@ -297,6 +297,7 @@ class GitInteractProvider(InteractProvider):
                 extra_words=extra_words,
                 disable_adjustments=disable_adjustments,
                 known_names=known_names,
+                installed=hints.get("installed", False),
             )
 
         # Only offer the script on a first install: an upgrade must not switch to it.
@@ -453,6 +454,7 @@ class GitInteractProvider(InteractProvider):
                 extra_words=extra_words,
                 disable_adjustments=disable_adjustments,
                 known_names=known_names,
+                installed=cached is not None,
             )
         if asset is None:
             return
