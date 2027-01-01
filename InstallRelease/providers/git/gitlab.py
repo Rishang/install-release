@@ -59,7 +59,7 @@ class GitlabInfo(RepoInfo):
     def _resolve(self, repo_url: str) -> tuple[str, str]:
         """Return (host, project_path) for a gitlab.com repository URL."""
         repo_url = self._validate_url(repo_url, "gitlab.com")
-        return "gitlab.com", "/".join(repo_url.split("/")[-2:])
+        return "gitlab.com", split_prefixed_url(repo_url, "https://")[1]
 
     def _req(self, url: str) -> dict[str, Any]:
         headers = self.headers.copy()

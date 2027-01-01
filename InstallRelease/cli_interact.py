@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 from typing import NamedTuple
 
@@ -90,7 +91,12 @@ def get(
         # Self-hosted: keep the full path, GitLab subgroups need the depth
         provider = GitInteractProvider(get_repo_info(url), package_mode=pkg)
     else:
-        url = "/".join(url.split("/")[:5])
+        if url.startswith("https://gitlab.com/"):
+            # Keep the full path (subgroups), drop page suffixes like /-/releases,
+            # query strings and fragments.
+            url = re.split(r"/-/|[?#]", url)[0]
+        else:
+            url = "/".join(url.split("/")[:5])
         provider = GitInteractProvider(get_repo_info(url), package_mode=pkg)
     provider.get(
         version=version,
