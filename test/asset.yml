@@ -29,11 +29,12 @@ repos:
     cmd: kubectl version --client
     grep: 'Client Version:'
 
-- name: aws-cli
-  cmd: ir get mise@aws-cli -n aws -y
+# not aws-cli: its `aws` binary needs the libraries shipped next to it
+- name: terraform
+  cmd: ir get mise@terraform -n terraform -y
   validate:
-    cmd: aws --version
-    grep: "aws-cli"
+    cmd: terraform version
+    grep: "Terraform v"
 
 # - name: terraform
 #   cmd: ir get docker@hashicorp/terraform -y
