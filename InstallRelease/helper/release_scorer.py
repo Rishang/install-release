@@ -350,22 +350,10 @@ class ReleaseScorer:
             # Cached words are the stem of a previously chosen asset; an exact
             # stem match beats a superset such as "-sciter.deb".
             wanted = self._extra_words_set - {"deb", "rpm", "appimage"}
-            exact = [
-                name
-                for name, _ in valid
-                if set(to_words(name.rsplit(".", 1)[0], ignore_words=["v", "unknown"]))
-                == wanted
-            ]
-            if exact:
-                # Same stem as both archive and package: keep the archive
-                # (package upgrades use --pkg, which filters archives out first).
-                return min(
-                    exact,
-                    key=lambda n: (
-                        not re.search(r"\.(zip|tgz|txz|gz|xz|bz2|zst|7z)$", n.lower()),
-                        self._asset_package_type(n.lower()) != self.package_family,
-                    ),
-                )
+            for name, _ in valid:
+                stem = name.rsplit(".", 1)[0]
+                if set(to_words(stem, ignore_words=["v", "unknown"])) == wanted:
+                    return name
 
             for name, _ in valid:
                 release_words = set(to_words(name, ignore_words=["v", "unknown"]))
