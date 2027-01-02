@@ -265,7 +265,7 @@ def extract(path: str, at: str) -> bool:
             return True
 
         if mime == "application/x-7z-compressed":
-            if platform.system().lower() == "linux":
+            if platform.system().lower() in ("linux", "android"):
                 sh(f"7z x {path} -o{at}")
 
         elif mime == "application/x-bzip2" or path.endswith((".bz2", ".tbz")):

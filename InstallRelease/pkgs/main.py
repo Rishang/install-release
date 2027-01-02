@@ -25,7 +25,8 @@ def detect_package_type_from_os_release() -> str | None:
     system = platform.system().lower()
 
     if system != "linux":
-        logger.warning("Package installation is only supported on Linux")
+        # Runs on import; --pkg reports its own error when this returns None.
+        logger.debug("Package installation is only supported on Linux")
         return None
 
     # Try to detect from /etc/os-release
